@@ -66,7 +66,7 @@ def test_connection_errors_are_bounded_and_close_during_connect_does_not_publish
 
 
 @pytest.mark.parametrize('error,fragment',[
-    ('unsupported_game_files','런타임 또는 연결 모듈'),
+    ('unsupported_game_files','파일 검사 단계에서'),
     ('unsupported_automation_features','상자·합성·인벤토리 기능'),
     ('automation_probe_failed','호환성을 확인하지 못했습니다'),
     ('automation_files_changed','검사 도중 게임 파일이 바뀌었거나'),

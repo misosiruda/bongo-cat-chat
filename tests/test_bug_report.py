@@ -133,6 +133,27 @@ def test_initialization_failure_has_actionable_report_guidance(qt_chat, language
 
 
 @pytest.mark.parametrize('language', ['ko', 'en'])
+def test_compatibility_failures_show_the_stage_in_both_panels_and_reports(qt_chat, language):
+    app, controller, page = qt_chat
+    connection = failed_connection()
+    controller.merge_connection = connection
+    controller.dispatch({'action': 'setting', 'key': 'language', 'value': language})
+    for panel in ('chest', 'merge'):
+        js(app, page, f"document.querySelector('#{panel}-open').click()")
+        for error, ko, en in (
+            ('unsupported_game_files', '파일 검사 단계에서', 'stopped at the file check'),
+            ('automation_dependency_unverified', '라이브러리 중', 'could not verify all libraries'),
+        ):
+            connection.error = error
+            phrase = ko if language == 'ko' else en
+            wait_until(app, lambda: phrase in js(app, page, f"document.querySelector('#{panel}-dialog').textContent"))
+            assert js(app, page, f"document.querySelector('#{panel}-start').disabled")
+            assert collect(panel, {}, connection.diagnostic_snapshot())['automation']['error'] == error
+        js(app, page, f"document.querySelector('#{panel}-dialog').close()")
+    assert not page.console_errors
+
+
+@pytest.mark.parametrize('language', ['ko', 'en'])
 def test_dependency_repairs_are_distinct_and_translated_in_both_automation_panels(qt_chat, language):
     app, controller, page = qt_chat
     connection = failed_connection()

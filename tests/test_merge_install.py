@@ -519,6 +519,21 @@ def test_probe_failure_never_approves_compatibility(assets,monkeypatch,change):
     with pytest.raises(RuntimeError,match='automation_probe_failed'):validate_assets(game,folder)
 
 
+@pytest.mark.parametrize(('code', 'payload', 'expected'), [
+    (2, {'error': 'automation_dependency_unverified'}, 'automation_dependency_unverified'),
+    (2, {'error': 'feature_probe_failed'}, 'automation_probe_failed'),
+    (2, {'error': 'automation_dependency_unverified', 'modules': {}}, 'automation_probe_failed'),
+    (0, {'error': 'automation_dependency_unverified'}, 'automation_probe_failed'),
+    (1, {'error': 'automation_dependency_unverified'}, 'automation_probe_failed'),
+])
+def test_probe_error_requires_the_exact_failure_record(assets, monkeypatch, code, payload, expected):
+    game, folder, _ = assets
+    result = SimpleNamespace(returncode=code, stdout=json.dumps(payload).encode())
+    monkeypatch.setattr(subprocess, 'run', lambda *args, **kwargs: result)
+    with pytest.raises(RuntimeError, match='^' + expected + '$'):
+        validate_assets(game, folder)
+
+
 @pytest.mark.parametrize('name', ['Assembly-CSharp.dll', 'System.Numerics.dll'])
 def test_changed_file_during_probe_is_refused_even_with_same_features(assets,monkeypatch,name):
     game,folder,_=assets;probe=subprocess.run

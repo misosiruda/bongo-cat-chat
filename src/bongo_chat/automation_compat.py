@@ -88,9 +88,13 @@ def validate_game_files(root, contract, assets=None):
         process = subprocess.run([str(assets / 'FeatureProbe.exe'), str(root / 'BongoCat_Data/Managed'),
                                   str(assets / 'feature-spec.json')], capture_output=True, timeout=20,
                                  creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
-        if process.returncode or len(process.stdout) > 16384:
+        if process.returncode not in (0, 2) or len(process.stdout) > 16384:
             raise ValueError
         observed = json.loads(process.stdout)
+        if process.returncode == 2:
+            if observed == {'error': 'automation_dependency_unverified'}:
+                raise RuntimeError('automation_dependency_unverified')
+            raise ValueError
         if not isinstance(observed, dict):
             raise ValueError
         modules, features = observed['modules'], observed['features']
@@ -102,7 +106,7 @@ def validate_game_files(root, contract, assets=None):
                            for v in modules.values()) or set(features) != FEATURES
                 or not all(digest(v) for v in features.values())):
             raise ValueError
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
         raise RuntimeError('automation_probe_failed') from None
     if before != file_hashes(root, names):
         raise RuntimeError('automation_files_changed')

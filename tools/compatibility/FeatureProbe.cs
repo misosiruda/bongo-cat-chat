@@ -322,7 +322,10 @@ public static class FeatureProbe {
                             identities.Add(name, assembly.MainModule.Mvid.ToString("D"));
                         }
                     }
-                    if (modules.external.Any(n => !identities.ContainsKey(n + ".dll"))) throw new InvalidDataException("unverified_dependency");
+                    if (modules.external.Any(n => !identities.ContainsKey(n + ".dll"))) {
+                        Console.WriteLine(json.Serialize(new { error = "automation_dependency_unverified" }));
+                        return 2;
+                    }
                     Console.WriteLine(json.Serialize(new { features = result, modules = identities }));
                 }
             }

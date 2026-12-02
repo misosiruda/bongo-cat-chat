@@ -93,7 +93,9 @@ public static class FeatureAssembly {
             init.Body.Instructions.Add(Instruction.Create(OpCodes.Ldc_I4, mode == "auto_initializer" ? 42 : 0));
             init.Body.Instructions.Add(Instruction.Create(OpCodes.Pop)); init.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
             if (mode == "auto_external") {
-                var dependency = new TypeReference("Demo", "Unverified", module, new AssemblyNameReference("Unknown", new Version(1, 0)));
+                var scope = new AssemblyNameReference("Unknown", new Version(1, 0));
+                module.AssemblyReferences.Add(scope);
+                var dependency = new TypeReference("Demo", "Unverified", module, scope);
                 start.Body.Instructions.Insert(0, Instruction.Create(OpCodes.Call, new MethodReference("Invoke", module.TypeSystem.Void, dependency)));
             }
             var guard = Method(automation, "Guard", module.TypeSystem.Void);

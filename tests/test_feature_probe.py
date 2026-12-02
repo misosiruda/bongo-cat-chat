@@ -105,4 +105,4 @@ def test_automation_tracks_protection_callback_iterator_initializer_and_exceptio
 
 def test_automation_refuses_dependency_outside_verified_modules(automation_probe):
     code, result, _ = automation_probe('auto_external')
-    assert code == 2 and result == {'error': 'feature_probe_failed'}
+    assert code == 2 and result == {'error': 'automation_dependency_unverified'}
