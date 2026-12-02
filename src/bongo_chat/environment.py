@@ -12,6 +12,8 @@ import time
 import psutil
 
 SUPPORT_PATH = Path(__file__).with_name("feature-contract.json")
+REACTION_SUPPORT_PATH = Path(__file__).with_name("reaction-contract.json")
+CHAT_FEATURES = frozenset({"lobby", "chat", "profiles"})
 PAT_SUPPORT_PATH = Path(__file__).with_name("pat-contract.json")
 BUILD_FILES = (
     "BongoCat_Data/Managed/Assembly-CSharp.dll",
@@ -46,7 +48,7 @@ def compatibility_contract():
     try:
         catalog = json.loads(SUPPORT_PATH.read_text(encoding="utf-8"))
         profiles = catalog["profiles"]
-        features = {"privacy", "lobby", "chat", "profiles", "reactions"}
+        features = CHAT_FEATURES
         valid = (catalog["schema"] == 1 and set(catalog["features"]) == features
                  and catalog["assemblies"] == ["Assembly-CSharp.dll", "Heathen.Steamworks.dll"]
                  and isinstance(profiles, list) and 0 < len(profiles) <= 64
@@ -112,7 +114,7 @@ def probe_features(root, stop=None, *, spec_path=None, expected=None):
         if process.returncode != 0 or len(output) > 4096:
             raise ValueError("feature_probe_failed")
         features = json.loads(output)
-        if (not isinstance(features, dict) or set(features) != (expected or {"privacy", "lobby", "chat", "profiles", "reactions"})
+        if (not isinstance(features, dict) or set(features) != (CHAT_FEATURES if expected is None else expected)
                 or not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) for v in features.values())):
             raise ValueError("feature_probe_failed")
         return features
@@ -122,18 +124,27 @@ def probe_features(root, stop=None, *, spec_path=None, expected=None):
         process.communicate()
 
 
-def verify_pat_compatibility(root, stop=None):
-    """Unknown pat semantics disable only pats, preserving existing chat support."""
+def _verify_optional_feature(root, stop, path, feature):
     try:
-        spec = json.loads(PAT_SUPPORT_PATH.read_text(encoding='utf-8'))
+        spec = json.loads(path.read_text(encoding='utf-8'))
         supported = spec['supported']
-        if (spec['schema'] != 1 or set(spec['features']) != {'pats'}
+        if (spec['schema'] != 1 or set(spec['features']) != {feature}
                 or not isinstance(supported, list) or not 0 < len(supported) <= 64
                 or not all(isinstance(value, str) and re.fullmatch(r'[0-9a-f]{64}', value) for value in supported)):
             return False
-        return probe_features(root, stop, spec_path=PAT_SUPPORT_PATH, expected={'pats'})['pats'] in supported
+        return probe_features(root, stop, spec_path=path, expected={feature})[feature] in supported
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
         return False
+
+
+def verify_reaction_compatibility(root, stop=None):
+    """Unknown item and reaction semantics disable only reaction playback."""
+    return _verify_optional_feature(root, stop, REACTION_SUPPORT_PATH, 'reactions')
+
+
+def verify_pat_compatibility(root, stop=None):
+    """Unknown pat semantics disable only pats, preserving existing chat support."""
+    return _verify_optional_feature(root, stop, PAT_SUPPORT_PATH, 'pats')
 
 
 @dataclass(frozen=True)

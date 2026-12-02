@@ -6,6 +6,7 @@ import pytest
 
 from bongo_chat import worker
 from test_core import FakeGame, FakeMemory, FakeSteam
+from test_worker import ImmediateOptionalChecks
 
 
 @pytest.mark.parametrize('supported', [True, False])
@@ -45,6 +46,7 @@ def test_worker_preserves_pat_timestamp_and_chat_when_pats_are_disabled_or_full(
     monkeypatch.setattr(worker, 'running_game', lambda: Game())
     monkeypatch.setattr(worker, 'verify_compatibility', lambda *args: SimpleNamespace(check=lambda: None))
     monkeypatch.setattr(worker, 'verify_pat_compatibility', lambda *args: supported)
+    monkeypatch.setattr(worker, 'OptionalFeatureChecks', ImmediateOptionalChecks)
     monkeypatch.setattr(worker, 'Steam', Steam)
     monkeypatch.setattr(worker, 'MemoryDiscovery', Discovery)
     events = Events(maxsize=2048)  # Same capacity as the real controller; no consumer drains this burst.

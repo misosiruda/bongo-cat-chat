@@ -5,25 +5,6 @@
     "Heathen.Steamworks.dll"
   ],
   "features": {
-    "privacy": {
-      "fields": [
-        "Assembly-CSharp|PlayerDataCache|_playerDataCache",
-        "Assembly-CSharp|PlayerDataCache/PlayerData|IsHidden"
-      ],
-      "methods": [
-        "Assembly-CSharp|PlayerDataCache|Awake",
-        "Assembly-CSharp|PlayerDataCache|.cctor",
-        "Assembly-CSharp|PlayerDataCache|GetIsHidden",
-        "Assembly-CSharp|PlayerDataCache|SetIsHidden",
-        "Assembly-CSharp|BongoCat.Multiplayer.LobbyMemberInstance|get_IsHidden",
-        "Assembly-CSharp|BongoCat.Multiplayer.LobbyMemberInstance|set_IsHidden",
-        "Assembly-CSharp|BongoCat.Multiplayer.LobbyMemberVisibility|SetVisibility"
-      ],
-      "writers": [
-        "Assembly-CSharp|PlayerDataCache|_playerDataCache",
-        "Assembly-CSharp|PlayerDataCache/PlayerData|IsHidden"
-      ]
-    },
     "lobby": {
       "fields": [
         "Heathen.Steamworks|Heathen.SteamworksIntegration.LobbyData|Current",
@@ -53,19 +34,6 @@
         "Heathen.Steamworks|Heathen.SteamworksIntegration.LobbyMemberData|get_Hat",
         "Heathen.Steamworks|Heathen.SteamworksIntegration.LobbyMemberData|get_Skin"
       ]
-    },
-    "reactions": {
-      "packets": [
-        "Assembly-CSharp|BongoCat.Multiplayer.SteamMultiplayer/LobbyMessage"
-      ],
-      "methods": [
-        "Assembly-CSharp|BongoCat.Multiplayer.SteamMultiplayer|SendEmote",
-        "Assembly-CSharp|BongoCat.SteamItemRuntime|.ctor",
-        "Assembly-CSharp|BongoCat.SteamItemRuntime|get_IsEmote",
-        "Assembly-CSharp|BongoCat.SteamItemRuntime|get_IsConsumable"
-      ],
-      "route": "Assembly-CSharp|BongoCat.Multiplayer.SteamMultiplayer|OnLobbyChatMsg",
-      "channel": 6
     }
   },
   "native": {
@@ -80,30 +48,17 @@
     {
       "chat": "de162b62f7a74f42d299cb613376ca6c83637dc0d09c48bd25daaa0199e6514a",
       "lobby": "a7ffe69b73bc2242b26eed3d4874f5e5379f05f59a75a683803f4a1b81d4c7ef",
-      "privacy": "1bf9e53a331d2d73ce76e35c88b327984d311974d06cb85ceeaec3ac4c6cec83",
-      "profiles": "474e344c61f30d06892a79883a527499d676c9f7f4fd1fd6bcfc3cab34f5e41c",
-      "reactions": "9b0b7d0fd98c7e853420e4012309cc30a5c2552bb0a4e15a38361d0dd1558418"
+      "profiles": "474e344c61f30d06892a79883a527499d676c9f7f4fd1fd6bcfc3cab34f5e41c"
     },
     {
       "chat": "1e252928fb66bf01b6a13dd29af8a2a3e294e54f8fec2cb89206a91963f5fc50",
       "lobby": "a7ffe69b73bc2242b26eed3d4874f5e5379f05f59a75a683803f4a1b81d4c7ef",
-      "privacy": "969a8723d2a7ac1625a0c6d95926f7c5c6b3b9c84caa70ce394178a2564b9d8b",
-      "profiles": "474e344c61f30d06892a79883a527499d676c9f7f4fd1fd6bcfc3cab34f5e41c",
-      "reactions": "8f7095bf8811672b85f2ba078135917a19ff5367e0b76d78506f3dbded3d3568"
+      "profiles": "474e344c61f30d06892a79883a527499d676c9f7f4fd1fd6bcfc3cab34f5e41c"
     },
     {
       "chat": "1e252928fb66bf01b6a13dd29af8a2a3e294e54f8fec2cb89206a91963f5fc50",
       "lobby": "5f3182eb8471e777b5c27dc662c1811de054cb30c8066417ed80b97e916b3a66",
-      "privacy": "d256809b67e954a143125477231c6becc7b44e21d64c374768244efcc90d37db",
-      "profiles": "474e344c61f30d06892a79883a527499d676c9f7f4fd1fd6bcfc3cab34f5e41c",
-      "reactions": "8f7095bf8811672b85f2ba078135917a19ff5367e0b76d78506f3dbded3d3568"
-    },
-    {
-      "chat": "1e252928fb66bf01b6a13dd29af8a2a3e294e54f8fec2cb89206a91963f5fc50",
-      "lobby": "5f3182eb8471e777b5c27dc662c1811de054cb30c8066417ed80b97e916b3a66",
-      "privacy": "4de63afe8eec8055849f9df5ef6cb75d1f70910ab4b930b80e15384416732478",
-      "profiles": "474e344c61f30d06892a79883a527499d676c9f7f4fd1fd6bcfc3cab34f5e41c",
-      "reactions": "8f7095bf8811672b85f2ba078135917a19ff5367e0b76d78506f3dbded3d3568"
+      "profiles": "474e344c61f30d06892a79883a527499d676c9f7f4fd1fd6bcfc3cab34f5e41c"
     }
   ]
 }

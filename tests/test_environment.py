@@ -4,7 +4,7 @@ import json
 import pytest
 from bongo_chat import environment as env
 
-FEATURES = {key: hashlib.sha256(key.encode()).hexdigest() for key in ('chat', 'privacy', 'lobby', 'profiles', 'reactions')}
+FEATURES = {key: hashlib.sha256(key.encode()).hexdigest() for key in ('chat', 'lobby', 'profiles')}
 
 @pytest.fixture
 def game_files(tmp_path, monkeypatch):
@@ -97,6 +97,36 @@ def test_optional_pat_contract_does_not_disable_supported_chat(game_files, monke
     monkeypatch.setattr(env, 'probe_features', probe)
     assert env.verify_pat_compatibility(root) is (observed == 'a' * 64)
     assert env.verify_build(root) == '200'
+
+
+@pytest.mark.parametrize('observed', ['a' * 64, 'b' * 64, None])
+def test_reaction_mismatch_or_probe_error_does_not_disable_verified_chat(game_files, monkeypatch, observed):
+    root, _, _ = game_files
+    spec = root / 'reaction-fixture.json'
+    spec.write_text(json.dumps(dict(schema=1, features={'reactions': {}}, supported=['a' * 64])))
+    monkeypatch.setattr(env, 'REACTION_SUPPORT_PATH', spec)
+
+    def probe(root, stop=None, **kwargs):
+        if not kwargs:
+            return dict(FEATURES)
+        assert kwargs == dict(spec_path=spec, expected={'reactions'})
+        if observed is None:
+            raise ValueError('missing item field')
+        return {'reactions': observed}
+
+    monkeypatch.setattr(env, 'probe_features', probe)
+    assert env.verify_build(root) == '200'
+    assert env.verify_reaction_compatibility(root) is (observed == 'a' * 64)
+
+
+def test_mixed_core_profiles_stay_blocked(game_files, monkeypatch):
+    root, path, _ = game_files
+    spec = json.loads(path.read_text())
+    spec['profiles'].append(dict(FEATURES, chat='1' * 64, lobby='2' * 64))
+    path.write_text(json.dumps(spec))
+    monkeypatch.setattr(env, 'probe_features', lambda root, stop=None: dict(FEATURES, chat='1' * 64))
+    with pytest.raises(env.UnsupportedGameBuild):
+        env.verify_build(root)
 
 
 @pytest.mark.parametrize('spec', [{}, {'schema': 1, 'features': {'pats': {}}, 'supported': []},
