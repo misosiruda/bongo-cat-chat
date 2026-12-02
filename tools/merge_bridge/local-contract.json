@@ -59,7 +59,11 @@
       "UnityEngine.UI.dll"
     ],
     "optional_pinned_assemblies": [
-      "BongoAutoChest.dll"
+      "BongoAutoChest.dll",
+      "Unity.Addressables.dll",
+      "Unity.ResourceManager.dll",
+      "UnityEngine.InputLegacyModule.dll",
+      "UnityEngine.UIModule.dll"
     ]
   },
   "profiles": [
@@ -304,6 +308,79 @@
         "BongoCat_Data/Managed/BongoAutoChest.dll": [
           null,
           "56b777433abcd863be74cce99c6d14e7aa5691a4feeae4303c8450a6da14a9e8"
+        ]
+      }
+    },
+    {
+      "features": {
+        "chest": "389dbd03202ccd31698faa5f942cd861ce2d070479dcd9d005b14920519bf4eb",
+        "inventory": "d73641fc37268a8c58de1cf35e54fc6ccfab3d21c44243b6adc2d68099467299",
+        "merge": "662b529ab80a4f9d3adb66b59e2b1f0f10748ae39346f4ba55bfae568da81e90"
+      },
+      "files": {
+        "BongoCat.exe": [
+          "a5547e984690f6da278b9f6566c7e07a45fb664f7b8ea326f14b249e9ca01ad6"
+        ],
+        "MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll": [
+          "e1b05864961ea0a17d7eed0b5e6176cff254bf56cba89ff4beaafe00f629d1e9"
+        ],
+        "BongoCat_Data/Plugins/x86_64/steam_api64.dll": [
+          "e082bf5c9f881c822b1540a76b74f9d15e18019a73ebd206a559595badcb7f65"
+        ],
+        "BongoCat_Data/Managed/Assembly-CSharp-firstpass.dll": [
+          "b42450d3cfea9399ed98a2960679f7d21a648c211d35a92a18c6921a6fdf19dd"
+        ],
+        "BongoCat_Data/Managed/com.rlabrecque.steamworks.net.dll": [
+          "fbcc85ef09622d4eb454b1b9c30a3426bba23b4c6f2f9b7187f4378ca4fa07fd"
+        ],
+        "BongoCat_Data/Managed/DOTween.dll": [
+          "123aa284d83eee7185d00238a21f9da6e95a9d594bb416f2813b58a7b3d1f637"
+        ],
+        "BongoCat_Data/Managed/Heathen.Steamworks.dll": [
+          "e879d72caf1e12cd76b4eeb84a4d99362a0eb07da3a27ccc11fea486f4dd8fa0"
+        ],
+        "BongoCat_Data/Managed/Helper.Runtime.dll": [
+          "55c0366e3c36cb66d3f6089122107a4a2ae0a486736a8fe099c3915304d3be18"
+        ],
+        "BongoCat_Data/Managed/mscorlib.dll": [
+          "dc56ef34d095dc48d734a568a75c78d05e108e1b3dc0114d8b059eec1b79bc00"
+        ],
+        "BongoCat_Data/Managed/Newtonsoft.Json.dll": [
+          "7fcecbaed4ef1c867081026a967707117b82aa65f24007d262f423086d9987f2"
+        ],
+        "BongoCat_Data/Managed/System.dll": [
+          "c5f9727d1ef88d5c381feb824a2fa45a1f7ce8069568130742ec8253e028c4b9"
+        ],
+        "BongoCat_Data/Managed/System.Numerics.dll": [
+          "d59c65c3e029b0af41e4d2bec1f96830fc2db4da95c893a6506179e6179fa7c5"
+        ],
+        "BongoCat_Data/Managed/Unity.Localization.dll": [
+          "3070f9defd393b8f3f9425a5f0ab9e7539ee3d39d62fd383700e3f773caafc65"
+        ],
+        "BongoCat_Data/Managed/Unity.TextMeshPro.dll": [
+          "ecc69d96272fcf0e7f7c87c9784368e00a1259d39e526efb0fd5b039b6abbbba"
+        ],
+        "BongoCat_Data/Managed/UnityEngine.CoreModule.dll": [
+          "1c324e5593b8ba351af876d5e36cca9fe1d3384cb2d42762fa43892f0abf374c"
+        ],
+        "BongoCat_Data/Managed/UnityEngine.UI.dll": [
+          "58a4c89e0c9e4db639ff774bb543cc28ffb49ed725ac060e7ea7973589bb6a19"
+        ],
+        "BongoCat_Data/Managed/BongoAutoChest.dll": [
+          "56b777433abcd863be74cce99c6d14e7aa5691a4feeae4303c8450a6da14a9e8",
+          null
+        ],
+        "BongoCat_Data/Managed/UnityEngine.UIModule.dll": [
+          "81b39369d5e7332dcb7e108c34541a87d20b2e9d113076dd399718e2345b826a"
+        ],
+        "BongoCat_Data/Managed/Unity.ResourceManager.dll": [
+          "cd42a162ede6d58aea7b575a4fde56fff50c70d067472e19e8823674b489fb56"
+        ],
+        "BongoCat_Data/Managed/Unity.Addressables.dll": [
+          "33abea9626a6286728eac4198b58445ea60d69c57badeda9278f5d47d957ae9a"
+        ],
+        "BongoCat_Data/Managed/UnityEngine.InputLegacyModule.dll": [
+          "19cf3b6d81752d0485c9a5e11a5d3f522033aba95216c1dabe53997a5855a392"
         ]
       }
     }

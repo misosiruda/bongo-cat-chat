@@ -1,5 +1,6 @@
 // Synthetic bindings only. No game/Steam assemblies or processes are accessed.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -48,8 +49,23 @@ namespace Heathen.SteamworksIntegration {
 namespace Heathen.SteamworksIntegration.API {
     public class Inventory { public static class Client {
         static Dictionary<Steamworks.SteamInventoryResult_t, Action<Heathen.SteamworksIntegration.InventoryResult>> _mResultHandles = new Dictionary<Steamworks.SteamInventoryResult_t, Action<Heathen.SteamworksIntegration.InventoryResult>>();
-        public static void Add(Action<Heathen.SteamworksIntegration.InventoryResult> callback) { _mResultHandles.Add(new Steamworks.SteamInventoryResult_t { value = 42 }, callback); }
-        public static void Complete() { var cb = _mResultHandles.Values.Single(); cb(new Heathen.SteamworksIntegration.InventoryResult { result = Steamworks.EResult.k_EResultOK }); _mResultHandles.Clear(); }
+        public static int Requests;
+        public static void Add(Action<Heathen.SteamworksIntegration.InventoryResult> callback, int key=42) { Requests++; _mResultHandles.Add(new Steamworks.SteamInventoryResult_t { value = key }, callback); }
+        public static bool HasOriginalCallback(int key, Action<Heathen.SteamworksIntegration.InventoryResult> callback) {
+            return object.ReferenceEquals(_mResultHandles[new Steamworks.SteamInventoryResult_t { value=key }],callback);
+        }
+        public static void Complete(bool success=true, bool duplicate=false) {
+#if NEW_GAME
+            for (int n=0; n<10 && _mResultHandles.Count==0; n++) BongoCat.SyntheticCoroutines.Step();
+#endif
+            var handle=new Steamworks.SteamInventoryResult_t { value=42 };
+            var cb = _mResultHandles[handle];
+            var result = new Heathen.SteamworksIntegration.InventoryResult { result = success ? Steamworks.EResult.k_EResultOK : Steamworks.EResult.Failed };
+            cb(result); if (duplicate) cb(result); _mResultHandles.Remove(handle);
+#if NEW_GAME
+            for (int n=0; n<10 && BongoCat.SyntheticCoroutines.Running; n++) BongoCat.SyntheticCoroutines.Step();
+#endif
+        }
     } }
 }
 namespace Steam.Exchanges {
@@ -65,10 +81,17 @@ namespace Steam.Exchanges {
     }
 }
 namespace BongoCat {
+    public class PlayerPrefsToggle { public bool Value; }
     public class ItemBasic { public bool HasTagWithValue(string value) { return value == "common"; } }
     public class SteamItemRuntime {
         public bool IsCosmetic, IsEmote, IsUiTheme, Favorite, Event;
-        public int Id, QualityCategoryWithInfo;
+        public int Id;
+#if NEW_GAME
+        public int QualityCategory;
+        public BongoCat.Steam.Exchanges.ExchangeGroup ExchangeGroup;
+#else
+        public int QualityCategoryWithInfo;
+#endif
         public long CurrentlyInExchangeSlot;
         public ItemBasic Data = new ItemBasic();
         public Heathen.SteamworksIntegration.ItemData RuntimeData = new Heathen.SteamworksIntegration.ItemData();
@@ -82,24 +105,56 @@ namespace BongoCat {
     }
     public class ItemExchange {
         public static ItemExchange Instance = new ItemExchange();
-        List<Steam.Exchanges.ExchangeSlot> _exchangeSlots = Enumerable.Range(0,10).Select(i => new Steam.Exchanges.ExchangeSlot()).ToList();
+        List<global::Steam.Exchanges.ExchangeSlot> _exchangeSlots = Enumerable.Range(0,10).Select(i => new global::Steam.Exchanges.ExchangeSlot()).ToList();
         bool _isExchanging;
         int _possibleExchanges;
+#if NEW_GAME
+        BongoCat.Steam.Exchanges.ExchangeTransaction _transaction = new BongoCat.Steam.Exchanges.ExchangeTransaction();
+        Tabs _categoryTabs = new Tabs();
+        List<BongoCat.Steam.Exchanges.ExchangeGroup> _tabGroups = new List<BongoCat.Steam.Exchanges.ExchangeGroup> { BongoCat.Steam.Exchanges.ExchangeGroup.Emotes, BongoCat.Steam.Exchanges.ExchangeGroup.Cosmetics };
+        PlayerPrefsToggle _allowAutoSlotFavorites = new PlayerPrefsToggle(), _excludeEventItems = new PlayerPrefsToggle();
+        public bool FixtureFavorites { get { return _allowAutoSlotFavorites.Value; } set { _allowAutoSlotFavorites.Value=value; } }
+        public bool FixtureEvents { get { return _excludeEventItems.Value; } set { _excludeEventItems.Value=value; } }
+        public int FixtureCategory { get { return _categoryTabs.CurrentTab; } }
+#else
         int _currentCategoryTabIndex = 1;
-        List<Steam.Exchanges.SteamTagExchange> _exchanges = new List<Steam.Exchanges.SteamTagExchange> { new Steam.Exchanges.SteamTagExchange() };
-        public bool IsVisible;
+        List<global::Steam.Exchanges.SteamTagExchange> _exchanges = new List<global::Steam.Exchanges.SteamTagExchange> { new global::Steam.Exchanges.SteamTagExchange() };
         public bool AllowFavoriteItems { get; set; }
         public bool ExcludeEventItems { get; set; }
+        public bool FixtureFavorites { get { return AllowFavoriteItems; } set { AllowFavoriteItems=value; } }
+        public bool FixtureEvents { get { return ExcludeEventItems; } set { ExcludeEventItems=value; } }
+        public int FixtureCategory { get { return _currentCategoryTabIndex; } }
+#endif
+        public bool IsVisible;
         public int Selections, Merges, DuplicateReads;
-        List<SteamItemRuntime> GetDuplicateItems(bool ignoreTab) { DuplicateReads++; return CatInventory.Instance.Items.Where(i => i.RuntimeData.quantity > 1 && (!i.Favorite || AllowFavoriteItems) && (!i.Event || !ExcludeEventItems)).ToList(); }
+        List<SteamItemRuntime> GetDuplicateItems(bool ignoreTab) { DuplicateReads++; return CatInventory.Instance.Items.Where(i => i.RuntimeData.quantity > 1 && (!i.Favorite || FixtureFavorites) && (!i.Event || !FixtureEvents)).ToList(); }
+#if NEW_GAME
+        static bool IsItemExchangeable(SteamItemRuntime item) { return item.ExchangeGroup != BongoCat.Steam.Exchanges.ExchangeGroup.None && item.QualityCategory != 4 && item.QualityCategory != 6; }
+#else
         public bool IsItemExchangeable(SteamItemRuntime item) { return true; }
+#endif
         void UpdateInteractable() { _possibleExchanges = (int)(_exchangeSlots.Where(s => s.ItemSlotted != null).Sum(s => s.SlottedAmount)/10); }
         public void SlotDuplicates() {
             Selections++;
+#if NEW_GAME
+            var item = GetDuplicateItems(false).First(i => i.ExchangeGroup == _tabGroups[_categoryTabs.CurrentTab] && IsItemExchangeable(i));
+#else
             var item = GetDuplicateItems(false).First(i => _currentCategoryTabIndex < 3 ? i.IsCosmetic : i.IsEmote);
+#endif
             foreach(var slot in _exchangeSlots) slot.SetItem(item,1);
             UpdateInteractable();
         }
+#if NEW_GAME
+        public void StartCoroutine(IEnumerator routine) { SyntheticCoroutines.Start(routine); }
+        IEnumerator ExchangeRoutine(List<SteamItemRuntime> items, int iterations) {
+            Merges++; _isExchanging = true;
+            yield return _transaction.Run(items,iterations);
+            foreach (var slot in _exchangeSlots) slot.SetItem(null,1);
+            UpdateInteractable(); _isExchanging = false;
+        }
+        public void TryExchange() { StartCoroutine(ExchangeRoutine(_exchangeSlots.Select(s=>s.ItemSlotted).ToList(),_possibleExchanges)); }
+        internal void Consume() { foreach (var slot in _exchangeSlots) slot.ItemSlotted.RuntimeData.quantity--; }
+#else
         public class Closure {
             public SteamItemRuntime[] items;
             public void Complete(Heathen.SteamworksIntegration.InventoryResult result) {
@@ -113,8 +168,65 @@ namespace BongoCat {
             var closure = new Closure { items = _exchangeSlots.Select(s=>s.ItemSlotted).ToArray() };
             Heathen.SteamworksIntegration.API.Inventory.Client.Add(closure.Complete);
         }
+#endif
+    }
+#if NEW_GAME
+    public class Tabs { int _currentTab = 1; public int CurrentTab { get { return _currentTab; } } }
+    public static class SyntheticCoroutines {
+        static readonly Stack<IEnumerator> stack = new Stack<IEnumerator>();
+        public static bool Running { get { return stack.Count != 0; } }
+        public static void Start(IEnumerator routine) { stack.Push(routine); Step(); }
+        public static void Step() {
+            if (!Running) return;
+            var current = stack.Peek();
+            if (!current.MoveNext()) { stack.Pop(); return; }
+            var nested = current.Current as IEnumerator;
+            if (nested != null) stack.Push(nested);
+        }
+    }
+#endif
+}
+#if NEW_GAME
+namespace BongoCat.Steam.Exchanges {
+    public enum ExchangeGroup { None, Cosmetics, Emotes }
+    public class ExchangeTransaction {
+        public static string Fault;
+        List<global::Steam.Exchanges.SteamTagExchange> _exchanges = new List<global::Steam.Exchanges.SteamTagExchange> { new global::Steam.Exchanges.SteamTagExchange() };
+        public IEnumerator Run(List<BongoCat.SteamItemRuntime> items, int iterations) {
+            return new RunRoutine { items=Fault=="items" ? items.ToList() : items, iterations=Fault=="iterations" ? 2 : iterations, Owner=Fault=="owner" ? new ExchangeTransaction() : this };
+        }
+        public static Action<Heathen.SteamworksIntegration.InventoryResult> AddForeignReceipt() {
+            var callback=(Action<Heathen.SteamworksIntegration.InventoryResult>)new Receipt().Complete;
+            Heathen.SteamworksIntegration.API.Inventory.Client.Add(callback,41); return callback;
+        }
+        static void WrongReceipt(Heathen.SteamworksIntegration.InventoryResult value) { }
+        public class Receipt {
+            public bool answered, succeeded;
+            public float deadline;
+            public void Complete(Heathen.SteamworksIntegration.InventoryResult value) {
+                answered = true; succeeded = value.result == Steamworks.EResult.k_EResultOK;
+                if (succeeded) BongoCat.ItemExchange.Instance.Consume();
+            }
+        }
+        public class RunRoutine : IEnumerator {
+            public List<BongoCat.SteamItemRuntime> items;
+            public int iterations;
+            public ExchangeTransaction Owner;
+            Receipt receipt;
+            public object Current { get { return null; } }
+            public bool MoveNext() {
+                if (receipt != null) return !receipt.answered;
+                if (Fault=="no-handle") return false;
+                receipt = new Receipt();
+                Heathen.SteamworksIntegration.API.Inventory.Client.Add(Fault=="callback" ? (Action<Heathen.SteamworksIntegration.InventoryResult>)WrongReceipt : receipt.Complete);
+                if (Fault=="extra-handle") Heathen.SteamworksIntegration.API.Inventory.Client.Add(WrongReceipt,43);
+                return true;
+            }
+            public void Reset() { throw new NotSupportedException(); }
+        }
     }
 }
+#endif
 class Fixture {
     static string folder, epoch = new string('a',32), token = new string('b',64);
     static int checks;
@@ -177,6 +289,10 @@ class Fixture {
         }
         var c=new BongoCat.SteamItemRuntime { Id=1,IsCosmetic=true };c.RuntimeData.quantity=41;
         var e=new BongoCat.SteamItemRuntime { Id=2,IsEmote=true };e.RuntimeData.quantity=21;
+#if NEW_GAME
+        c.ExchangeGroup=BongoCat.Steam.Exchanges.ExchangeGroup.Cosmetics;
+        e.ExchangeGroup=BongoCat.Steam.Exchanges.ExchangeGroup.Emotes;
+#endif
         BongoCat.CatInventory.Instance.Items.Add(c);BongoCat.CatInventory.Instance.Items.Add(e);
         UnityEngine.BeforeRenderHelper.RejectRegistration(true);
         bool initializationFailed = false;
@@ -187,6 +303,10 @@ class Fixture {
         Check(initializationFailed && !(bool)typeof(Bridge).GetField("installed", flags).GetValue(null));
         UnityEngine.BeforeRenderHelper.RejectRegistration(false);
         Bridge.Install(); Bridge.Install();
+#if NEW_GAME
+        var boundary=Environment.GetCommandLineArgs().FirstOrDefault(a=>a.StartsWith("--transaction-boundary="));
+        if (boundary!=null) { RunTransactionBoundary(BongoCat.ItemExchange.Instance,boundary.Substring("--transaction-boundary=".Length)); return; }
+#endif
         CheckSharedPublication();
         CheckMainLoopWithoutRendering();
         var x=BongoCat.ItemExchange.Instance;
@@ -195,14 +315,14 @@ class Fixture {
         Check((long)Snap()["available_exchanges"]==4);
         Check(!(bool)Request("select",age:5000)["ok"] && x.Selections==0);
         Check(!(bool)Request("select",expectedGroup:"emotes")["ok"] && x.Selections==0);
-        x.AllowFavoriteItems=true;Check(!(bool)Request("select",expectedFavorites:false)["ok"] && x.Selections==0);x.AllowFavoriteItems=false;
+        x.FixtureFavorites=true;Check(!(bool)Request("select",expectedFavorites:false)["ok"] && x.Selections==0);x.FixtureFavorites=false;
         x.IsVisible=true;Check(!(bool)Request("select")["ok"]);x.IsVisible=false;
         Check((bool)Request("select")["ok"]);
         Check((long)Snap()["selected_units"]==10 && (int)Snap()["exchanges"]==1);
-        Check((int)typeof(BongoCat.ItemExchange).GetField("_currentCategoryTabIndex",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(x)==1);
+        Check(x.FixtureCategory==1);
         Check(!(bool)Request("group",",\"group\":\"emotes\"")["ok"]);
         Check(!(bool)Request("merge",Material().Replace("\"count\":1","\"count\":2"))["ok"] && x.Merges==0);
-        x.AllowFavoriteItems=true;Check(!(bool)Request("merge",Material())["ok"] && x.Merges==0);x.AllowFavoriteItems=false;
+        x.FixtureFavorites=true;Check(!(bool)Request("merge",Material())["ok"] && x.Merges==0);x.FixtureFavorites=false;
         Check((bool)Request("stop")["ok"] && (long)Snap()["selected_units"]==0);
         Check((bool)Request("group",",\"group\":\"emotes\"")["ok"] && (long)Snap()["available_exchanges"]==2);
         Check((bool)Request("select")["ok"]);
@@ -222,6 +342,55 @@ class Fixture {
         Check((bool)Request("shutdown")["ok"]);
         Console.WriteLine("Bridge fixture: "+checks+" checks passed; synthetic exchanges="+x.Merges);
     }
+#if NEW_GAME
+    static void RunTransactionBoundary(BongoCat.ItemExchange x, string mode) {
+        BongoCat.Steam.Exchanges.ExchangeTransaction.Fault=mode;
+        if (mode=="event") x.FixtureEvents=true;
+        Check((bool)Request("select")["ok"]);
+        long before=BongoCat.CatInventory.Instance.Items[0].RuntimeData.quantity;
+        var reply=Request("merge",Material());
+        bool bindingFault=mode=="owner" || mode=="items" || mode=="iterations";
+        Check((bool)reply["ok"]!=bindingFault);
+        Check((int)Snap()["spent"]==1 && (string)Snap()["pending_attempt"]!="");
+        Check(Heathen.SteamworksIntegration.API.Inventory.Client.Requests==0);
+        if (mode=="failed-result" || mode=="duplicate-result" || mode=="post-attach-foreign") {
+            Check(!(bool)Request("select")["ok"] && x.Merges==1);
+            Action<Heathen.SteamworksIntegration.InventoryResult> foreign=null;
+            if (mode=="post-attach-foreign") {
+                BongoCat.SyntheticCoroutines.Step();
+                foreign=BongoCat.Steam.Exchanges.ExchangeTransaction.AddForeignReceipt();
+            }
+            Heathen.SteamworksIntegration.API.Inventory.Client.Complete(mode!="failed-result",true);
+            var receipt=Snap()["receipt"];
+            Check((int)receipt["completed"]==(mode=="failed-result" ? 0 : 1));
+            Check((bool)receipt["failed"]==(mode=="failed-result"));
+            Check(BongoCat.CatInventory.Instance.Items[0].RuntimeData.quantity==before-(mode=="failed-result" ? 0 : 10));
+            Check((string)Snap()["pending_attempt"]=="" && Heathen.SteamworksIntegration.API.Inventory.Client.Requests==(foreign==null ? 1 : 2));
+            if (foreign!=null) Check(Heathen.SteamworksIntegration.API.Inventory.Client.HasOriginalCallback(41,foreign));
+        } else {
+            bool refused=bindingFault;
+            Action<Heathen.SteamworksIntegration.InventoryResult> foreign=null;
+            if (mode=="deferred-foreign") {
+                foreign=BongoCat.Steam.Exchanges.ExchangeTransaction.AddForeignReceipt();
+                BongoCat.Steam.Exchanges.ExchangeTransaction.Fault="no-handle";
+            }
+            if (mode=="selection") BongoCat.CatInventory.Instance.Items[0].RuntimeData.quantity--;
+            if (mode=="settings") x.FixtureFavorites=true;
+            if (mode=="favorite") BongoCat.CatInventory.Instance.Items[0].Favorite=true;
+            if (mode=="event") BongoCat.CatInventory.Instance.Items[0].Event=true;
+            try { if (!bindingFault) BongoCat.SyntheticCoroutines.Step(); }
+            catch (InvalidOperationException) { refused=true; }
+            Check(refused && (bool)typeof(Bridge).GetField("unknown",flags).GetValue(null));
+            if (foreign!=null) Check(Heathen.SteamworksIntegration.API.Inventory.Client.HasOriginalCallback(41,foreign) &&
+                !(bool)typeof(Bridge).GetField("callbackSeen",flags).GetValue(null));
+            int requests=Heathen.SteamworksIntegration.API.Inventory.Client.Requests;
+            Check(requests==(bindingFault || mode=="no-handle" || mode=="selection" || mode=="settings" || mode=="favorite" || mode=="event" ? 0 : mode=="extra-handle" ? 2 : 1));
+            Check(!(bool)Request("merge",Material())["ok"] && Heathen.SteamworksIntegration.API.Inventory.Client.Requests==requests);
+            Check(BongoCat.CatInventory.Instance.Items[0].RuntimeData.quantity==before-(mode=="selection" ? 1 : 0) && (int)Snap()["spent"]==1);
+        }
+        Console.WriteLine("Transaction boundary "+mode+": "+checks+" checks passed; synthetic only.");
+    }
+#endif
     static void CheckSharedPublication() {
         Call("Atomic","snapshot.json",Bridge.Object("generation",1));
         using (var held = new FileStream(Path.Combine(folder,"snapshot.json"),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)) {

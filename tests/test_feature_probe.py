@@ -106,3 +106,26 @@ def test_automation_tracks_protection_callback_iterator_initializer_and_exceptio
 def test_automation_refuses_dependency_outside_verified_modules(automation_probe):
     code, result, _ = automation_probe('auto_external')
     assert code == 2 and result == {'error': 'automation_dependency_unverified'}
+
+
+@pytest.mark.parametrize('mode', ['baseline', 'auto_external', 'missing', 'corrupt'])
+def test_optional_dependency_is_required_only_when_referenced(fixture_tools, tmp_path, mode):
+    build, _, _, _ = fixture_tools
+    path, _ = build('baseline' if mode == 'baseline' else 'auto_external')
+    dependency = path / 'Unknown.dll'
+    if mode == 'missing':
+        dependency.unlink()
+    elif mode in {'baseline', 'corrupt'}:
+        dependency.write_bytes(b'synthetic unreadable metadata')
+    spec = tmp_path / 'spec.json'
+    spec.write_text(json.dumps({'schema': 2, 'assemblies': ['Fixture.dll'],
+        'pinned_assemblies': ['mscorlib.dll'], 'optional_pinned_assemblies': ['Unknown.dll'],
+        'features': {'automation': {'types': ['Fixture|Demo.Automation']}}}))
+    result = run([ROOT / 'artifacts/compatibility/FeatureProbe.exe', path, spec])
+    data = json.loads(result.stdout)
+    if mode in {'baseline', 'auto_external'}:
+        assert result.returncode == 0
+        assert ('Unknown.dll' in data['modules']) == (mode == 'auto_external')
+    else:
+        assert result.returncode == 2
+        assert data == {'error': 'automation_dependency_unverified' if mode == 'missing' else 'feature_probe_failed'}

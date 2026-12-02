@@ -1,5 +1,17 @@
 # Windows 앱 검증 기록
 
+## 2026-12-02 · 이슈 #75 기존 상자 연결 방식 복구
+
+비교 기준은 1.0.4의 `6f79b5ae6b9fbfb73ac080a54922859aad186bd3`다. 개발 PC의 Steam 빌드 27063069에서 파일 검사 실패를 재현한 뒤, 새 의존성·기능 지문과 원본 포인트 예약 순서, 공통 연결 모듈의 변경된 합성 구조를 반영했다. 제보자의 빌드는 원문에 없어 동일하다고 단정하지 않는다. 네이티브 주입·연결 부트스트랩은 그대로 사용하며 게임 파일 수정·실행 중 모듈 교체·실제 소비 시험은 하지 않았다.
+
+- **앱 경로 287건 통과:** `pytest -q`로 `test_merge_connection.py`, `test_merge_bridge.py`, `test_auto_chest.py`, `test_auto_merge.py`, `test_auto_merge_desktop.py`, `test_connection_recovery.py`, `test_game_recovery.py`, `test_environment.py`, `test_bug_report.py`를 실행했다. 설정·연결·파일 IPC·자동화·복구와 한국어/영어 Qt 화면을 포함한다. Qt offscreen/disable-gpu 조건이며 108.34초, 실패·생략 0건이다.
+- **검사기·설치 계약·포장 무결성 132건 통과:** `pytest -q tests/test_feature_probe.py tests/test_merge_install.py tests/test_distribution.py::test_packaged_merge_contract_matches_source_and_rejects_drift`를 실행했다. 현재 프로필과 이전 네 프로필, 새 의존성의 누락·변조·지문 혼합·검사 중 변경·사용하지 않는 의존성, 모의 원본 게임을 포함한다. 73.79초, 실패·생략 0건이다.
+- **최종 C# 모의 게임 재검증:** 공통 모듈의 지연 실행 보호를 추가한 뒤 `pwsh -NoProfile -File tools/merge_bridge/test-bridge.ps1`를 다시 실행했다. 구버전은 기본 48·대화형 656·상자 58개, 현재 구조는 기본 48·대화형 656·상자 70개 검사가 통과했다. 현재 구조의 14개 트랜잭션 경계 시나리오에서 145개 검사가 통과했다. 내 일반·감정표현 상자의 예약 거절/성공/실패 정산, 전달 전 실패의 예약 해제, 전달 가능 후 미확인·무재전송, 다른 사람 상자의 접수·중복 방지, 응답의 요청별 연결과 보호 상태 변경을 확인했다. Python 검사와 포함 관계가 있어 별도 총계로 합산하지 않는다.
+- **설치 파일을 읽는 정적 검증:** 최종 Bridge SHA-256 `a14730500204a75cf44762037308cb57af2113fe0941310b42f12b53e6c20786`으로 배포용 소스를 준비하고 `validate_assets`, `validate_game_files`의 20개 모듈 검사, `compile_helper` 및 `MergePrepare.exe`의 멤버 참조 해석을 통과했다. 기존 Auto Chest DLL을 제외한 임시 복사본도 파일·기능 검사를 통과했다. 이것은 실제 순정 게임 실행 검증이 아니다.
+- **독립 검수:** 문서와 구현을 각각 검수했다. 지연된 요청의 다른 응답 오인, 응답 연결 후 무관한 handle의 간섭, 요청 직전 개별 아이템 보호 변경 누락을 수정하고 해당 회귀를 추가했다. GitHub 지정 승인·실게임 인수와 별개다.
+
+로컬 검사는 상자·합성 공통 변경과 호출부, 복구·제보·포장 소비자를 따라 선택했다. 전체 suite·후보 앱 빌드·설치 패키지 검증은 최신 PR 커밋의 필수 Windows CI에서 별도로 확인하며 결과는 [PR #76](https://github.com/misosiruda/bongo-cat-chat/pull/76)에 연결한다. 이전 진단 전용 커밋의 CI는 이번 복구 구현의 통과 근거로 재사용하지 않는다. 실제 게임의 연결 준비 상태 도달, 내 상자의 실제 개봉·포인트 전후, 다른 사람 상자의 실제 요청 접수와 보상, 장시간·최소화 인수는 남아 있다.
+
 ## 2026-11-16 · 1.0.0 전환 후보
 
 공개 dev34를 기준으로 버전·제품 표기·Windows 설치 버전 갱신·현행 안내를 정리했다. 전체 1,233개와 하위 검사 19개, 실제 후보 빌드·오프라인 실행·별도 설치·dev34 실행기 로직의 적용/복귀를 확인했다. 운영 서명·공개 게시와 실제 게임 소비는 수행하지 않았다. [기준·검사·보존·남은 단계](release-1.0.0-validation.md)를 따른다. 아래 과거 검증 기록은 당시 범위 그대로 보존한다.

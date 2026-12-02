@@ -113,5 +113,8 @@ public static class FeatureAssembly {
         // Metadata-only framework placeholder: no runtime/game binary is copied.
         using (var dependency = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("mscorlib", new Version(4, 0)), "mscorlib", ModuleKind.Dll))
             dependency.Write(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]), "mscorlib.dll"));
+        if (mode == "auto_external")
+            using (var dependency = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("Unknown", new Version(1, 0)), "Unknown", ModuleKind.Dll))
+                dependency.Write(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]), "Unknown.dll"));
     }
 }
