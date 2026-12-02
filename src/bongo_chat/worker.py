@@ -3,7 +3,8 @@ import queue
 import time
 from uuid import uuid4
 
-from .environment import UnsupportedGameBuild, running_game, verify_compatibility, verify_pat_compatibility
+from .environment import (UnsupportedGameBuild, running_game, verify_compatibility,
+                          verify_pat_compatibility, verify_reaction_compatibility)
 from .memory import MemoryDiscovery
 from .steam import APP_ID, Steam
 from .reactions import ReactionAssets
@@ -145,6 +146,7 @@ def run_worker(commands, events, stop, read_only=False, render_avatars=True):
             steam.start()
             compatibility.check()
             live = LiveConnection(game, None, steam, read_only, compatibility=compatibility)
+            reactions_supported = verify_reaction_compatibility(game.root, stop)
             live.pats_supported = verify_pat_compatibility(game.root, stop)
             compatibility.check()
             last_state, last_emit, receive_context = None, 0, None
@@ -176,7 +178,8 @@ def run_worker(commands, events, stop, read_only=False, render_avatars=True):
                 for message in steam.pump(context, members & allowed & receive_senders,
                                           accept=receive_context == context):
                     if message["type"] == "reaction":
-                        reactions.add(message)
+                        if reactions_supported:
+                            reactions.add(message)
                     elif message["type"] == "pat":
                         if not live.pats_supported:
                             continue

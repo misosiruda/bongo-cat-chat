@@ -9,7 +9,8 @@ from test_core import FakeGame, FakeMemory, FakeSteam
 @pytest.mark.parametrize('failure', [False, True])
 @pytest.mark.parametrize('read_only', [False, True])
 @pytest.mark.parametrize('reported', [(3419430, 'fixture-room-a'), (999, 'fixture-other-game-room'), (0, '0')])
-def test_worker_connects_and_drains_callbacks_while_memory_is_pending(monkeypatch, failure, read_only, reported):
+@pytest.mark.parametrize('reactions_supported', [False, True])
+def test_worker_connects_and_drains_callbacks_while_memory_is_pending(monkeypatch, failure, read_only, reported, reactions_supported):
     order, frames = [], []
     class Stop:
         tick = 0
@@ -28,7 +29,8 @@ def test_worker_connects_and_drains_callbacks_while_memory_is_pending(monkeypatc
         def pump(self, context, members, accept):
             frames.append((stop.tick, set(members), accept))
             if accept and 'fixture-peer' in members:
-                return [dict(type='message', context=context, sender='fixture-peer', text='합성 발언', observed=99)]
+                return [dict(type='message', context=context, sender='fixture-peer', text='합성 발언', observed=99),
+                        dict(type='reaction', context=context, sender='fixture-peer', observed=99)]
             return []
     class Discovery:
         memory = None if failure else FakeMemory()
@@ -47,12 +49,22 @@ def test_worker_connects_and_drains_callbacks_while_memory_is_pending(monkeypatc
             order.append('avatars')
         def get(self, *args):return None
         def close(self):order.append('avatars_closed')
+    class ReactionAssets:
+        def __init__(self):
+            self.pending = []
+        def add(self, event):
+            self.pending.append(event)
+        def ready(self, *args):
+            pending, self.pending = self.pending, []
+            return pending
     from bongo_chat import avatars
     monkeypatch.setattr(avatars, 'Avatars', Avatars)
     monkeypatch.setattr(worker, 'running_game', lambda: Game())
     monkeypatch.setattr(worker, 'verify_compatibility', lambda root, stop: Compatibility())
     monkeypatch.setattr(worker, 'Steam', Steam)
     monkeypatch.setattr(worker, 'MemoryDiscovery', Discovery)
+    monkeypatch.setattr(worker, 'verify_reaction_compatibility', lambda *_: reactions_supported)
+    monkeypatch.setattr(worker, 'ReactionAssets', ReactionAssets)
     events = queue.Queue()
     worker.run_worker(queue.Queue(), events, stop, read_only=read_only, render_avatars=True)
     rows = list(events.queue)
@@ -72,6 +84,7 @@ def test_worker_connects_and_drains_callbacks_while_memory_is_pending(monkeypatc
     assert all(not members for tick, members, _ in frames if tick <= 3)
     assert sum(row['type'] == 'message' for row in rows) == (0 if failure else 2)
     assert all(row['observed'] == 99 for row in rows if row['type'] == 'message')
+    assert sum(row['type'] == 'reaction' for row in rows) == (2 if not failure and reactions_supported else 0)
     assert order.count('steam_closed') == order.count('discovery_closed') == 1
     assert order.count('avatars') == order.count('avatars_closed') == (0 if failure else 1)
 
