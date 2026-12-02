@@ -1,6 +1,7 @@
 """Separate native process. Its IPC has no network listener or auto-send source."""
 import queue
 import time
+from threading import Event, Thread
 from uuid import uuid4
 
 from .environment import (UnsupportedGameBuild, running_game, verify_compatibility,
@@ -18,11 +19,49 @@ def unavailable(notice):
             "members": [], "profiles": {}, "send_enabled": False}
 
 
+class OptionalFeatureChecks:
+    """Inspect optional effects off the chat loop, once per game connection."""
+
+    def __init__(self, root, stop):
+        self.root = root
+        self.stop = stop
+        self.cancelled = Event()
+        self.results = queue.SimpleQueue()
+        self.thread = Thread(target=self._run, name='bongo-optional-features', daemon=True)
+        self.thread.start()
+
+    def is_set(self):
+        # probe_features checks this every 100 ms and cleans up its own helper.
+        return self.cancelled.is_set() or self.stop.is_set()
+
+    def _run(self):
+        for feature, verify in (('pats', verify_pat_compatibility), ('reactions', verify_reaction_compatibility)):
+            if self.is_set():
+                return
+            self.results.put((feature, verify(self.root, self)))
+
+    def poll(self):
+        result = {}
+        while True:
+            try:
+                feature, supported = self.results.get_nowait()
+            except queue.Empty:
+                return result
+            result[feature] = supported
+
+    def close(self):
+        self.cancelled.set()
+        # Bounded cleanup even if a system call stalls. Old results stay
+        # in this instance and cannot authorize a subsequent connection.
+        self.thread.join(timeout=0.5)
+
+
 class LiveConnection:
     def __init__(self, game, memory, steam, read_only=False, avatars=None, compatibility=None):
         self.game, self.memory, self.steam = game, memory, steam
         self.read_only, self.avatars = read_only, avatars
         self.compatibility = compatibility
+        self.pats_supported = False
         self.identity = None
         self.generation = ""
         self.state = unavailable("checking")
@@ -89,7 +128,7 @@ class LiveConnection:
         state = {"type": "state", "account": account, "lobby": lobby if valid else "",
                  "game_pid": self.game.pid, "game_created": self.game.created,
                  "generation": self.generation, "connected": valid, "lobby_verified": verified,
-                 "pats_supported": getattr(self, 'pats_supported', False),
+                 "pats_supported": self.pats_supported,
                  "members": sorted(members) if verified else [],
                  "observed": time.monotonic(),
                  # Profiles refresh once a second, membership every tick.
@@ -137,7 +176,7 @@ def run_worker(commands, events, stop, read_only=False, render_avatars=True):
             raise RuntimeError("event_queue_overflow")
 
     while not stop.is_set():
-        discovery = steam = avatars = None
+        discovery = steam = avatars = optional = None
         try:
             emit(unavailable("checking"))
             game = running_game()
@@ -146,9 +185,8 @@ def run_worker(commands, events, stop, read_only=False, render_avatars=True):
             steam.start()
             compatibility.check()
             live = LiveConnection(game, None, steam, read_only, compatibility=compatibility)
-            reactions_supported = verify_reaction_compatibility(game.root, stop)
-            live.pats_supported = verify_pat_compatibility(game.root, stop)
-            compatibility.check()
+            reactions_supported = False
+            optional = OptionalFeatureChecks(game.root, stop)
             last_state, last_emit, receive_context = None, 0, None
             receive_senders, retry_discovery_at = set(), 0
             reactions = ReactionAssets()
@@ -165,6 +203,11 @@ def run_worker(commands, events, stop, read_only=False, render_avatars=True):
                 if not discovery and time.monotonic() >= retry_discovery_at:
                     live.discovery_failed = False
                     discovery = MemoryDiscovery(game, stop)
+                effect_status = optional.poll()
+                if effect_status:
+                    compatibility.check()
+                    live.pats_supported = effect_status.get('pats', live.pats_supported)
+                    reactions_supported = effect_status.get('reactions', reactions_supported)
                 state, members, changed = live.snapshot()
                 context = {k: state[k] for k in ("account", "lobby", "generation")}
                 if state != last_state or time.monotonic()-last_emit >= 0.5:
@@ -229,6 +272,8 @@ def run_worker(commands, events, stop, read_only=False, render_avatars=True):
                     state.update(game_build=exc.build, build_fingerprint=exc.fingerprint)
                 emit(state)
         finally:
+            if optional:
+                optional.close()
             if avatars:
                 avatars.close()
             if steam:
