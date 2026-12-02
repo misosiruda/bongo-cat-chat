@@ -1,5 +1,6 @@
 """Synthetic diagnostics and real offline Qt UI; never creates an external issue."""
 import json
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -8,6 +9,8 @@ from bongo_chat import desktop
 from bongo_chat.bug_report import ReportPreview, collect, ISSUES
 from bongo_chat.diagnostics import clean_details
 from bongo_chat.merge_connection import MergeConnection
+from bongo_chat.worker import LiveConnection
+from test_core import FakeGame, FakeMemory, FakeSteam
 from test_desktop import qt_chat, js, wait_until
 
 
@@ -41,6 +44,33 @@ def test_report_uses_allowlist_instead_of_copying_chat_or_raw_logs():
     assert report['chat']['game_build'] == '26431657'
     assert attempt == dict(error='attach_not_confirmed_no_retry', phase='bootstrap', source='new',
                           status=2, stage=7, managed_exception=True, load_error=0)
+
+
+@pytest.mark.parametrize(('build', 'read_only', 'expected_notice'), [
+    ('27063069', False, 'ready'), ('', False, 'ready'), ('27063069', True, 'read_only'),
+])
+def test_chest_report_uses_current_lobby_build_and_notice(build, read_only, expected_notice):
+    compatibility = SimpleNamespace(build=build, check=lambda: None)
+    live = LiveConnection(FakeGame(), FakeMemory(), FakeSteam(), read_only=read_only,
+                          compatibility=compatibility)
+    chat, _, _ = live.snapshot()
+    attempt = {'phase': 'validate_assets', 'error': 'unsupported_game_files'}
+    connection = {'state': 'error', 'error': 'unsupported_game_files', 'attempts': [attempt, attempt]}
+    report = collect('chest', chat, connection)
+    expected = {'connected': True, 'notice': expected_notice}
+    if build:
+        expected['game_build'] = build
+    assert report['chat'] == expected
+    assert report['automation'] == connection
+
+
+@pytest.mark.parametrize('overrides', [
+    {'connected': False}, {'lobby_verified': False}, {'state': 'syncing'}, {'notice': 'private-string'},
+])
+def test_incomplete_or_unknown_chat_state_is_not_reported_as_ready(overrides):
+    chat = dict(connected=True, lobby_verified=True, state='ready', notice='')
+    chat.update(overrides)
+    assert collect('chest', chat, None)['chat']['notice'] == 'unknown'
 
 
 def test_malformed_and_untrusted_fields_cannot_enter_a_public_report():
