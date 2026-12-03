@@ -315,14 +315,18 @@ public static class FeatureProbe {
                     foreach (string name in pins) {
                         if (Path.GetFileName(name) != name || !name.EndsWith(".dll", StringComparison.Ordinal)) throw new InvalidDataException();
                         string path = Path.Combine(args[0], name);
-                        if (optional.Contains(name) && !File.Exists(path)) continue;
+                        if (optional.Contains(name) && (!File.Exists(path) ||
+                            (name != "BongoAutoChest.dll" && !modules.external.Contains(Path.GetFileNameWithoutExtension(name))))) continue;
                         if (new FileInfo(path).Length > 64 * 1024 * 1024) throw new InvalidDataException();
                         using (var assembly = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { InMemory = true })) {
                             if (assembly.Name.Name + ".dll" != name || assembly.Modules.Count != 1) throw new InvalidDataException();
                             identities.Add(name, assembly.MainModule.Mvid.ToString("D"));
                         }
                     }
-                    if (modules.external.Any(n => !identities.ContainsKey(n + ".dll"))) throw new InvalidDataException("unverified_dependency");
+                    if (modules.external.Any(n => !identities.ContainsKey(n + ".dll"))) {
+                        Console.WriteLine(json.Serialize(new { error = "automation_dependency_unverified" }));
+                        return 2;
+                    }
                     Console.WriteLine(json.Serialize(new { features = result, modules = identities }));
                 }
             }

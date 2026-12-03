@@ -27,8 +27,9 @@
     const messages = {
       unsupported_automation_features:t('현재 게임의 상자·합성·인벤토리 기능이 지원 계약과 다릅니다. 호환되는 앱 업데이트가 필요합니다.'),
       automation_probe_failed:t('상자·합성 기능의 호환성을 확인하지 못했습니다. 개발 확인이 필요하므로 앱 버전과 오류 코드를 알려 주세요.'),
+      automation_dependency_unverified:t('상자·합성 기능이 참조하는 라이브러리 중 앱이 호환성을 확인하지 못한 항목이 있습니다. 앱 버전과 오류 코드를 알려 주세요.'),
       automation_files_changed:t('검사 도중 게임 파일이 바뀌었거나 실행 중인 게임과 일치하지 않습니다. 진행 중인 작업 결과를 확인하고 게임 업데이트를 마친 뒤 게임과 앱을 한 번 완전히 종료해 주세요. 반복되면 개발자에게 앱 버전과 오류 코드를 알려 주세요.'),
-      unsupported_game_files:t('상자·합성에 필요한 런타임 또는 연결 모듈이 지원 목록과 다릅니다. 호환되는 앱 업데이트가 필요합니다.'),
+      unsupported_game_files:t('앱이 현재 게임 파일을 지원하지 않아 파일 검사 단계에서 연결을 중단했습니다. 상자·합성을 사용하려면 호환되는 앱 업데이트가 필요합니다.'),
       merge_compiler_missing:t('게임 연결에 필요한 Windows .NET Framework 도구를 찾을 수 없습니다. Windows의 .NET Framework 설치 상태를 확인해 주세요.'),
       merge_prepare_failed:t('게임 연결 모듈을 준비하지 못했습니다. 개발 확인이 필요하므로 앱 버전과 오류 코드를 알려 주세요.'),
       game_missing_or_ambiguous:t('실행 중인 Bongo Cat 하나를 확인하지 못했습니다. 게임을 하나만 실행하고 게임과 앱의 실행 권한을 확인해 주세요.'),

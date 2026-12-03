@@ -93,7 +93,9 @@ public static class FeatureAssembly {
             init.Body.Instructions.Add(Instruction.Create(OpCodes.Ldc_I4, mode == "auto_initializer" ? 42 : 0));
             init.Body.Instructions.Add(Instruction.Create(OpCodes.Pop)); init.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
             if (mode == "auto_external") {
-                var dependency = new TypeReference("Demo", "Unverified", module, new AssemblyNameReference("Unknown", new Version(1, 0)));
+                var scope = new AssemblyNameReference("Unknown", new Version(1, 0));
+                module.AssemblyReferences.Add(scope);
+                var dependency = new TypeReference("Demo", "Unverified", module, scope);
                 start.Body.Instructions.Insert(0, Instruction.Create(OpCodes.Call, new MethodReference("Invoke", module.TypeSystem.Void, dependency)));
             }
             var guard = Method(automation, "Guard", module.TypeSystem.Void);
@@ -111,5 +113,8 @@ public static class FeatureAssembly {
         // Metadata-only framework placeholder: no runtime/game binary is copied.
         using (var dependency = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("mscorlib", new Version(4, 0)), "mscorlib", ModuleKind.Dll))
             dependency.Write(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]), "mscorlib.dll"));
+        if (mode == "auto_external")
+            using (var dependency = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("Unknown", new Version(1, 0)), "Unknown", ModuleKind.Dll))
+                dependency.Write(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(args[0]), "Unknown.dll"));
     }
 }

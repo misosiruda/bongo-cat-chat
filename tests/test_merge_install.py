@@ -519,6 +519,86 @@ def test_probe_failure_never_approves_compatibility(assets,monkeypatch,change):
     with pytest.raises(RuntimeError,match='automation_probe_failed'):validate_assets(game,folder)
 
 
+@pytest.mark.parametrize(('code', 'payload', 'expected'), [
+    (2, {'error': 'automation_dependency_unverified'}, 'automation_dependency_unverified'),
+    (2, {'error': 'feature_probe_failed'}, 'automation_probe_failed'),
+    (2, {'error': 'automation_dependency_unverified', 'modules': {}}, 'automation_probe_failed'),
+    (0, {'error': 'automation_dependency_unverified'}, 'automation_probe_failed'),
+    (1, {'error': 'automation_dependency_unverified'}, 'automation_probe_failed'),
+])
+def test_probe_error_requires_the_exact_failure_record(assets, monkeypatch, code, payload, expected):
+    game, folder, _ = assets
+    result = SimpleNamespace(returncode=code, stdout=json.dumps(payload).encode())
+    monkeypatch.setattr(subprocess, 'run', lambda *args, **kwargs: result)
+    with pytest.raises(RuntimeError, match='^' + expected + '$'):
+        validate_assets(game, folder)
+
+
+@pytest.mark.parametrize('change', ['valid', 'missing', 'changed', 'wrong_feature', 'missing_identity', 'changed_during_probe', 'legacy'])
+def test_profile_specific_dependencies_preserve_old_profiles_and_bind_new_ones(assets, monkeypatch, change):
+    game, folder, contract = assets
+    extra_name = 'Fixture.Optional.dll'
+    extra_key = 'BongoCat_Data/Managed/' + extra_name
+    contract['probe']['optional_pinned_assemblies'].append(extra_name)
+    original = contract['profiles'][0]
+    profile = json.loads(json.dumps(original))
+    profile['features'] = {name: 'a' * 64 for name in profile['features']}
+    profile['files'][extra_key] = [hashlib.sha256(b'new dependency').hexdigest()]
+    profile['files']['BongoCat.exe'] = [hashlib.sha256(b'new build').hexdigest()]
+    contract['profiles'].append(profile)
+    spec = folder / 'feature-spec.json'
+    spec.write_text(json.dumps(contract['probe']))
+    contract['spec_sha256'] = hashlib.sha256(spec.read_bytes()).hexdigest()
+    (folder / 'contract.json').write_text(json.dumps(contract))
+    if change != 'legacy':
+        (game.root / 'BongoCat.exe').write_bytes(b'new build')
+        if change != 'missing':
+            (game.root / extra_key).write_bytes(b'corrupt' if change == 'changed' else b'new dependency')
+    probe = subprocess.run
+    def observed(*args, **kwargs):
+        result = probe(*args, **kwargs)
+        data = json.loads(result.stdout)
+        if change != 'legacy':
+            data['features'] = original['features'] if change == 'wrong_feature' else profile['features']
+        if change == 'missing_identity':
+            data['modules'].pop(extra_name)
+        if change == 'changed_during_probe':
+            (game.root / extra_key).write_bytes(b'changed after inspection')
+        result.stdout = json.dumps(data).encode()
+        return result
+    monkeypatch.setattr(subprocess, 'run', observed)
+    expected = {'missing': 'merge_game_files_missing', 'changed': 'unsupported_game_files',
+                'wrong_feature': 'unsupported_automation_features', 'missing_identity': 'automation_probe_failed',
+                'changed_during_probe': 'automation_files_changed'}
+    if change in expected:
+        with pytest.raises(RuntimeError, match='^' + expected[change] + '$'):
+            validate_assets(game, folder)
+    else:
+        assert validate_assets(game, folder) == (folder, contract)
+
+
+def test_unused_dependency_of_another_candidate_does_not_block_legacy(assets, monkeypatch):
+    game, folder, contract = assets
+    name = 'Fixture.Unused.dll'
+    key = 'BongoCat_Data/Managed/' + name
+    contract['probe']['optional_pinned_assemblies'].append(name)
+    profile = json.loads(json.dumps(contract['profiles'][0]))
+    profile['features'] = {k: 'a' * 64 for k in profile['features']}
+    profile['files'][key] = ['a' * 64]
+    contract['profiles'].append(profile)
+    spec = folder / 'feature-spec.json'
+    spec.write_text(json.dumps(contract['probe']))
+    contract['spec_sha256'] = hashlib.sha256(spec.read_bytes()).hexdigest()
+    (folder / 'contract.json').write_text(json.dumps(contract))
+    original_open = Path.open
+    def unreadable(path, *args, **kwargs):
+        if path == game.root / key:
+            raise PermissionError('synthetic unused dependency')
+        return original_open(path, *args, **kwargs)
+    monkeypatch.setattr(Path, 'open', unreadable)
+    assert validate_assets(game, folder) == (folder, contract)
+
+
 @pytest.mark.parametrize('name', ['Assembly-CSharp.dll', 'System.Numerics.dll'])
 def test_changed_file_during_probe_is_refused_even_with_same_features(assets,monkeypatch,name):
     game,folder,_=assets;probe=subprocess.run

@@ -35,11 +35,27 @@ namespace Steam {
         static bool IsExchanging;
         public Action<int> Callback;
         public int Requests;
-        public void OpenChest(Action<int> callback) { Requests++; Callback = callback; IsExchanging = true; }
+        public bool ThrowAfterDispatch;
+        public void OpenChest(Action<int> callback) {
+            Requests++; Callback = callback; IsExchanging = true;
+            if (ThrowAfterDispatch) throw new InvalidOperationException("synthetic_post_dispatch_failure");
+        }
         public void Complete(int result) { IsExchanging = false; Callback(result); }
     }
 }
 namespace BongoCat {
+    public class Pets {
+        public static Pets Instance = new Pets();
+        public int Points = 10000, Reserved, Spent, Reservations, Releases;
+        public bool Initialized = true;
+#if NEW_GAME
+        public bool TryReservePets(int amount) {
+            if (!Initialized || Points-Spent-Reserved < amount) return false;
+            Reserved += amount; Reservations++; return true;
+        }
+        public void ReleaseReservedPets(int amount, bool spend) { Reserved -= amount; if (spend) Spent += amount; Releases++; }
+#endif
+    }
     public enum ChestType { Normal, Emote }
     public class Shop {
         public static Shop NormalShop, EmoteShop;
@@ -52,15 +68,18 @@ namespace BongoCat {
     }
     public class ShopItem {
         bool _waitingForServer;
-        Steam.ChestExchanger _chestExchanger = new Steam.ChestExchanger();
+        global::Steam.ChestExchanger _chestExchanger = new global::Steam.ChestExchanger();
         Shop shop;
         public bool Affordable = true;
-        public int Results, Charges;
+        public int Results, Charges, Price = 10;
         public UnityEngine.GameObject gameObject = new UnityEngine.GameObject();
         public ShopItem(Shop value) { shop = value; }
-        public bool CanBuy() { return Affordable; }
-        public Steam.ChestExchanger Exchanger { get { return _chestExchanger; } }
+        public bool CanBuy() { return Affordable && Pets.Instance.Points-Pets.Instance.Spent-Pets.Instance.Reserved >= Price; }
+        public global::Steam.ChestExchanger Exchanger { get { return _chestExchanger; } }
         public void Callback(int result, bool charge) {
+#if NEW_GAME
+            if (charge && _waitingForServer) Pets.Instance.ReleaseReservedPets(Price,result != -1);
+#endif
             _waitingForServer = false; shop.ChestIsReady = false; Results++;
             if (result != -1 && charge) Charges++;
         }

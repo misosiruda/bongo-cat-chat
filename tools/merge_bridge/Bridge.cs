@@ -48,7 +48,9 @@ namespace BongoCatChat.MergeBridge
         static long heartbeatSequence;
         static JObject lastReceipt;
         static FieldInfo slotsField, busyField, countField, categoryField, recipesField, handlesField;
-        static MethodInfo duplicatesMethod;
+        static FieldInfo transactionField, tabsField, tabGroupsField, qualityField, favoriteField, eventField;
+        static MethodInfo duplicatesMethod, exchangeableMethod, exchangeRoutineMethod, startCoroutineMethod;
+        static PropertyInfo favoriteProperty, eventProperty;
         // Older supported Unity builds can strip the named IsInvoking overload.
         static readonly MethodInfo inventoryIsInvoking = typeof(CatInventory).GetMethod("IsInvoking", new[] { typeof(string) });
         static readonly object[] refreshMethod = { "Refresh" };
@@ -85,8 +87,8 @@ namespace BongoCatChat.MergeBridge
         static FieldInfo Field(Type type, string name) { var f = type.GetField(name, Flags); if (f == null) throw new InvalidOperationException("missing_field:" + name); return f; }
         static bool Busy(ItemExchange x) { return (bool)busyField.GetValue(x); }
         static List<ExchangeSlot> Slots(ItemExchange x) { return (List<ExchangeSlot>)slotsField.GetValue(x); }
-        static bool FavoriteOption(ItemExchange x) { return (bool)typeof(ItemExchange).GetProperty("AllowFavoriteItems", Flags).GetValue(x, null); }
-        static bool EventOption(ItemExchange x) { return (bool)typeof(ItemExchange).GetProperty("ExcludeEventItems", Flags).GetValue(x, null); }
+        static bool FavoriteOption(ItemExchange x) { return favoriteProperty != null ? (bool)favoriteProperty.GetValue(x, null) : ((PlayerPrefsToggle)favoriteField.GetValue(x)).Value; }
+        static bool EventOption(ItemExchange x) { return eventProperty != null ? (bool)eventProperty.GetValue(x, null) : ((PlayerPrefsToggle)eventField.GetValue(x)).Value; }
         static bool Matches(SteamItemRuntime item) { return group == "cosmetics" ? item.IsCosmetic : item.IsEmote || item.IsUiTheme; }
         static long Units(ItemExchange x) { return Slots(x).Where(s => s.ItemSlotted != null).Sum(s => s.SlottedAmount); }
         static string Fingerprint(ItemExchange x)
@@ -183,9 +185,30 @@ namespace BongoCatChat.MergeBridge
             step = "bridge_init_5";
             var type = typeof(ItemExchange);
             slotsField = Field(type, "_exchangeSlots"); busyField = Field(type, "_isExchanging");
-            countField = Field(type, "_possibleExchanges"); categoryField = Field(type, "_currentCategoryTabIndex");
-            recipesField = Field(type, "_exchanges"); duplicatesMethod = type.GetMethod("GetDuplicateItems", Flags);
-            if (duplicatesMethod == null) throw new InvalidOperationException("missing_duplicates");
+            countField = Field(type, "_possibleExchanges");
+            transactionField = type.GetField("_transaction", Flags);
+            if (transactionField == null)
+            {
+                categoryField = Field(type, "_currentCategoryTabIndex"); recipesField = Field(type, "_exchanges");
+                qualityField = Field(typeof(SteamItemRuntime), "QualityCategoryWithInfo");
+            }
+            else
+            {
+                // Build 27063069 moved recipes and execution into an original game transaction.
+                recipesField = Field(transactionField.FieldType, "_exchanges");
+                tabsField = Field(type, "_categoryTabs"); tabGroupsField = Field(type, "_tabGroups");
+                categoryField = Field(tabsField.FieldType, "_currentTab");
+                qualityField = Field(typeof(SteamItemRuntime), "QualityCategory");
+                exchangeRoutineMethod = type.GetMethod("ExchangeRoutine", Flags, null, new[] { typeof(List<SteamItemRuntime>), typeof(int) }, null);
+                startCoroutineMethod = type.GetMethod("StartCoroutine", Flags, null, new[] { typeof(IEnumerator) }, null);
+                if (exchangeRoutineMethod == null || startCoroutineMethod == null) throw new InvalidOperationException("missing_exchange_routine");
+            }
+            duplicatesMethod = type.GetMethod("GetDuplicateItems", Flags, null, new[] { typeof(bool) }, null);
+            exchangeableMethod = type.GetMethod("IsItemExchangeable", Flags, null, new[] { typeof(SteamItemRuntime) }, null);
+            if (duplicatesMethod == null || exchangeableMethod == null || exchangeableMethod.ReturnType != typeof(bool)) throw new InvalidOperationException("missing_duplicates");
+            favoriteProperty = type.GetProperty("AllowFavoriteItems", Flags); eventProperty = type.GetProperty("ExcludeEventItems", Flags);
+            if (favoriteProperty == null) favoriteField = Field(type, "_allowAutoSlotFavorites");
+            if (eventProperty == null) eventField = Field(type, "_excludeEventItems");
             handlesField = Field(typeof(Heathen.SteamworksIntegration.API.Inventory.Client), "_mResultHandles");
             step = "bridge_init_6";
             var helper = typeof(UnityEngine.Application).Assembly.GetType("UnityEngine.BeforeRenderHelper");
@@ -254,13 +277,13 @@ namespace BongoCatChat.MergeBridge
         }
         static List<SteamItemRuntime> Eligible(ItemExchange x)
         {
-            var recipes = (List<SteamTagExchange>)recipesField.GetValue(x);
+            var recipes = (List<SteamTagExchange>)recipesField.GetValue(transactionField == null ? (object)x : transactionField.GetValue(x));
             return ((List<SteamItemRuntime>)duplicatesMethod.Invoke(x, new object[] { true }))
-                .Where(i => Matches(i) && x.IsItemExchangeable(i) && recipes.Any(r => r.InputAmount == 10 && i.Data.HasTagWithValue(r.InputTagValue))).ToList();
+                .Where(i => Matches(i) && (bool)exchangeableMethod.Invoke(exchangeableMethod.IsStatic ? null : x, new object[] { i }) && recipes.Any(r => r.InputAmount == 10 && i.Data.HasTagWithValue(r.InputTagValue))).ToList();
         }
         static long Available(ItemExchange x)
         {
-            return Eligible(x).GroupBy(i => i.QualityCategoryWithInfo)
+            return Eligible(x).GroupBy(i => qualityField.GetValue(i))
                 .Sum(g => g.Sum(i => Math.Max(0L, i.RuntimeData.GetTotalQuantity() - 1)) / 10);
         }
         static void ClearOwned(ItemExchange x)
@@ -321,18 +344,121 @@ namespace BongoCatChat.MergeBridge
             if (Units(x) != 0 || (int)countField.GetValue(x) != 0) throw new InvalidOperationException("existing_selection");
             if (spent >= maxRequests) throw new InvalidOperationException("test_budget_exhausted");
             selectedFavorites = FavoriteOption(x); selectedEvents = EventOption(x);
-            int oldCategory = (int)categoryField.GetValue(x);
+            object tabOwner = transactionField == null ? (object)x : tabsField.GetValue(x);
+            int oldCategory = (int)categoryField.GetValue(tabOwner);
+            int selectedCategory = group == "cosmetics" ? 0 : 3;
+            if (transactionField != null)
+            {
+                var groups = (IList)tabGroupsField.GetValue(x);
+                string name = group == "cosmetics" ? "Cosmetics" : "Emotes";
+                var matches = Enumerable.Range(0, groups.Count).Where(i => groups[i].ToString() == name).ToArray();
+                if (matches.Length != 1) throw new InvalidOperationException("exchange_group_unverified");
+                selectedCategory = matches[0];
+            }
             try
             {
-                categoryField.SetValue(x, group == "cosmetics" ? 0 : 3);
+                categoryField.SetValue(tabOwner, selectedCategory);
                 x.SlotDuplicates();
             }
-            finally { categoryField.SetValue(x, oldCategory); owned = Fingerprint(x); }
+            finally { categoryField.SetValue(tabOwner, oldCategory); owned = Fingerprint(x); }
             selectionAttempt = id; lastReceipt = null;
             if (Units(x) != 10 || (int)countField.GetValue(x) != 1)
             {
                 ClearOwned(x);
                 throw new InvalidOperationException("selection_not_one_exchange");
+            }
+        }
+        sealed class ExchangeWatch
+        {
+            internal Dictionary<SteamInventoryResult_t, Action<InventoryResult>> Handles;
+            internal List<SteamItemRuntime> Items;
+            internal object Transaction;
+            internal ItemExchange Exchange;
+            internal string Selection;
+            internal bool Favorites, Events, Started, Attached;
+        }
+        static void AttachTransactionReceipt(ExchangeWatch watch, HashSet<SteamInventoryResult_t> beforeStep)
+        {
+            if (watch.Attached) return;
+            var added = watch.Handles.Keys.Where(k => !beforeStep.Contains(k)).ToArray();
+            if (added.Length == 0) return;
+            if (added.Length != 1) throw new InvalidOperationException("result_handle_unverified");
+            var key = added[0]; var original = watch.Handles[key];
+            if (original == null || original.Target == null ||
+                original.Method.DeclaringType.FullName != "BongoCat.Steam.Exchanges.ExchangeTransaction+<>c__DisplayClass2_1" ||
+                original.Method.Name != "<Run>b__1") throw new InvalidOperationException("result_callback_unverified");
+            watch.Handles[key] = TrackReceipt(original);
+            watch.Attached = true;
+        }
+        static Action<InventoryResult> TrackReceipt(Action<InventoryResult> original)
+        {
+            bool seen = false;
+            return delegate(InventoryResult value)
+            {
+                if (seen) return;
+                seen = true;
+                try { original(value); }
+                catch { originalCallbackFailed = true; unknown = true; error = "game_callback_failed"; }
+                finally { callbackFailed = value.result != EResult.k_EResultOK; callbackSeen = true; }
+            };
+        }
+        static bool AdvanceExchange(IEnumerator routine, ExchangeWatch watch, bool transaction)
+        {
+            try
+            {
+                if (transaction && !watch.Started)
+                {
+                    // Unity can advance the nested coroutine on a later frame. Recheck the
+                    // exact input and protection state before its first consuming step.
+                    var x = RequireGame();
+                    var allowed = new HashSet<SteamItemRuntime>(Eligible(x));
+                    if (!object.ReferenceEquals(x, watch.Exchange) || x.IsVisible ||
+                        Fingerprint(x) != watch.Selection || Units(x) != 10 || (int)countField.GetValue(x) != 1 ||
+                        FavoriteOption(x) != watch.Favorites || EventOption(x) != watch.Events ||
+                        Slots(x).Any(s => s.ItemSlotted != null && (!allowed.Contains(s.ItemSlotted) ||
+                            s.ItemSlotted.RuntimeData.GetTotalQuantity() - s.ItemSlotted.CurrentlyInExchangeSlot < 1)))
+                        throw new InvalidOperationException("result_materials_unverified");
+                    watch.Started = true;
+                }
+                var beforeStep = transaction && !watch.Attached ? new HashSet<SteamInventoryResult_t>(watch.Handles.Keys) : null;
+                bool more = routine.MoveNext();
+                // Capture on the exact original transaction step that creates the handle,
+                // before yielding control back to Unity or accepting another app request.
+                if (beforeStep != null) AttachTransactionReceipt(watch, beforeStep);
+                if (!more && !watch.Attached) throw new InvalidOperationException("result_handle_unverified");
+                return more;
+            }
+            catch { unknown = true; error = "result_unverified"; throw; }
+        }
+        static IEnumerator ObserveExchange(IEnumerator routine, ExchangeWatch watch, bool transaction)
+        {
+            try
+            {
+                while (AdvanceExchange(routine, watch, transaction))
+                {
+                    object current = routine.Current;
+                    if (!transaction)
+                    {
+                        try
+                        {
+                            var child = current as IEnumerator;
+                            if (child == null || child.GetType().FullName != "BongoCat.Steam.Exchanges.ExchangeTransaction+<Run>d__2" ||
+                                !object.ReferenceEquals(Field(child.GetType(), "<>4__this").GetValue(child), watch.Transaction) ||
+                                (int)Field(child.GetType(), "iterations").GetValue(child) != PerRequest ||
+                                !object.ReferenceEquals(Field(child.GetType(), "items").GetValue(child), watch.Items))
+                                throw new InvalidOperationException("result_materials_unverified");
+                            current = ObserveExchange(child, watch, true);
+                        }
+                        catch { unknown = true; error = "result_unverified"; throw; }
+                    }
+                    // Original WaitUntil and other yielded objects retain the game's timing.
+                    yield return current;
+                }
+            }
+            finally
+            {
+                var disposable = routine as IDisposable;
+                if (disposable != null) disposable.Dispose();
             }
         }
         static void Merge(ItemExchange x, JObject request, string id)
@@ -347,6 +473,9 @@ namespace BongoCatChat.MergeBridge
             if (Slots(x).Any(s => s.ItemSlotted != null && (!allowed.Contains(s.ItemSlotted) ||
                 s.ItemSlotted.RuntimeData.GetTotalQuantity() - s.ItemSlotted.CurrentlyInExchangeSlot < 1)))
                 throw new InvalidOperationException("protection_changed");
+            var items = Slots(x).Where(s => s.ItemSlotted != null).Select(s => s.ItemSlotted).ToList();
+            if (items.Select(i => qualityField.GetValue(i)).Distinct().Count() != 1)
+                throw new InvalidOperationException("selection_changed");
             var handles = (Dictionary<SteamInventoryResult_t, Action<InventoryResult>>)handlesField.GetValue(null);
             var before = new HashSet<SteamInventoryResult_t>(handles.Keys);
             // Reserve BEFORE invoking. A crash/timeout never makes this attempt reusable.
@@ -354,6 +483,17 @@ namespace BongoCatChat.MergeBridge
             spent++; pending = id; callbackSeen = callbackFailed = originalCallbackFailed = false;
             try
             {
+                if (transactionField != null)
+                {
+                    var watch = new ExchangeWatch { Handles = handles, Items = items,
+                        Transaction = transactionField.GetValue(x), Exchange = x, Selection = owned,
+                        Favorites = selectedFavorites, Events = selectedEvents };
+                    // This is the same original coroutine and validated inputs as TryExchange.
+                    // The wrapper only binds the new nested transaction to its receipt.
+                    var routine = (IEnumerator)exchangeRoutineMethod.Invoke(x, new object[] { items, PerRequest });
+                    startCoroutineMethod.Invoke(x, new object[] { ObserveExchange(routine, watch, false) });
+                    return;
+                }
                 x.TryExchange();
                 var added = handles.Keys.Where(k => !before.Contains(k)).ToArray();
                 if (added.Length != 1) throw new InvalidOperationException("result_handle_unverified");
@@ -363,12 +503,7 @@ namespace BongoCatChat.MergeBridge
                 var closureItems = (SteamItemRuntime[])Field(original.Target.GetType(), "items").GetValue(original.Target);
                 if (!closureItems.SequenceEqual(Slots(x).Where(s => s.ItemSlotted != null).Select(s => s.ItemSlotted)))
                     throw new InvalidOperationException("result_materials_unverified");
-                handles[key] = delegate(InventoryResult value)
-                {
-                    try { original(value); }
-                    catch { originalCallbackFailed = true; unknown = true; error = "game_callback_failed"; }
-                    finally { callbackFailed = value.result != EResult.k_EResultOK; callbackSeen = true; }
-                };
+                handles[key] = TrackReceipt(original);
             }
             catch { unknown = true; error = "result_unverified"; throw; }
         }
@@ -560,6 +695,7 @@ namespace BongoCatChat.MergeBridge
         static readonly Dictionary<string, Gate> Gates = new Dictionary<string, Gate>();
         static FieldInfo itemField, openingField, waitingField, exchangerField, exchangingField;
         static FieldInfo targetField, typeField, activeField, clickedField, memberField, keyField, objectField;
+        static MethodInfo reservePetsMethod, releasePetsMethod;
         static Type legacy;
         static bool initialized, supported, armed, enabled, own = true, others, unknown, pending, hotkeyDown, takenOver;
         static double minDelay = 3, maxDelay = 8, nextAction, nextObserve, lease, requestedAt;
@@ -615,6 +751,11 @@ namespace BongoCatChat.MergeBridge
                 keyField = Field(typeof(BongoCat.Multiplayer.SetActiveBasedOnLobbyMemberValue), "_key");
                 objectField = Field(typeof(BongoCat.Multiplayer.SetActiveBasedOnLobbyMemberValue), "_gameObject");
                 if (exchangingField == null) throw new InvalidOperationException("unsupported_chest");
+                reservePetsMethod = typeof(Pets).GetMethod("TryReservePets", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(int) }, null);
+                releasePetsMethod = typeof(Pets).GetMethod("ReleaseReservedPets", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(int), typeof(bool) }, null);
+                if ((reservePetsMethod == null) != (releasePetsMethod == null) ||
+                    reservePetsMethod != null && (reservePetsMethod.ReturnType != typeof(bool) || releasePetsMethod.ReturnType != typeof(void)))
+                    throw new InvalidOperationException("unsupported_chest");
                 legacy = FindLegacy();
                 supported = true; reason = "ready";
             }
@@ -785,6 +926,8 @@ namespace BongoCatChat.MergeBridge
         {
             if (!armed) return;
             double now = Now();
+            ShopItem reservedItem = null;
+            bool ownDispatched = false;
             try
             {
                 if (now >= lease) { reason = "connection_recovering"; return; }
@@ -814,6 +957,13 @@ namespace BongoCatChat.MergeBridge
                 var priority = candidates.Where(c => c.Button == null).ToList();
                 var pool = priority.Count > 0 ? priority : candidates;
                 var selected = pool[Random.Next(pool.Count)];
+                if (selected.Button == null && reservePetsMethod != null)
+                {
+                    // The current game's StartBuy reserves points before setting its wait flag.
+                    // A refused reservation is not a request and can be reconsidered while ready.
+                    if (!(bool)reservePetsMethod.Invoke(Pets.Instance, new object[] { selected.Item.Price })) return;
+                    reservedItem = selected.Item;
+                }
                 selected.Gate.Attempted = true; nextAction = now + Delay();
                 if (selected.Gate.RemoteKey != null)
                 {
@@ -838,6 +988,8 @@ namespace BongoCatChat.MergeBridge
                 pending = true; requestedAt = now;
                 waitingField.SetValue(item, true); selected.Shop.SetLoadingVisuals();
                 bool seen = false;
+                // A throwing invocation may already have dispatched. Never refund/retry it.
+                ownDispatched = true;
                 exchanger.OpenChest(delegate(int itemId)
                 {
                     if (seen) return;
@@ -852,7 +1004,20 @@ namespace BongoCatChat.MergeBridge
                     catch { unknown = true; Stop("result_unverified"); reason = "result_unverified"; }
                 });
             }
-            catch { unknown = true; Stop("chest_fault"); reason = "chest_fault"; }
+            catch
+            {
+                // Only setup failures before invoking the original exchanger can be rolled back.
+                if (reservedItem != null && !ownDispatched)
+                {
+                    try
+                    {
+                        releasePetsMethod.Invoke(Pets.Instance, new object[] { reservedItem.Price, false });
+                        waitingField.SetValue(reservedItem, false); pending = false;
+                    }
+                    catch { }
+                }
+                unknown = true; Stop("chest_fault"); reason = "chest_fault";
+            }
         }
     }
 }

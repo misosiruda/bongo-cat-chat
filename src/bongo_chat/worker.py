@@ -127,6 +127,7 @@ class LiveConnection:
             notice = "read_only" if self.read_only else ""
         state = {"type": "state", "account": account, "lobby": lobby if valid else "",
                  "game_pid": self.game.pid, "game_created": self.game.created,
+                 "game_build": getattr(self.compatibility, "build", ""),
                  "generation": self.generation, "connected": valid, "lobby_verified": verified,
                  "pats_supported": self.pats_supported,
                  "members": sorted(members) if verified else [],

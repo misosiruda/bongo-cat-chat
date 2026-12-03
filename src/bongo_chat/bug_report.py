@@ -36,7 +36,10 @@ def collect(area, chat, connection, *, storage_error=False):
               'storage_error': storage_error is True}
     chat = chat if isinstance(chat, dict) else {}
     notice = chat.get('notice')
-    result['chat'] = {'connected': chat.get('connected') is True,
+    connected = chat.get('connected') is True
+    if notice == '' and connected and chat.get('state') == 'ready' and chat.get('lobby_verified') is True:
+        notice = 'ready'
+    result['chat'] = {'connected': connected,
                       'notice': notice if isinstance(notice, str) and notice in NOTICES else 'unknown'}
     build = chat.get('game_build')
     if isinstance(build, str) and re.fullmatch(r'[0-9]{1,12}', build):

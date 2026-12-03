@@ -30,15 +30,26 @@ static class ChestFixture {
         Shop.NormalShop.ChestIsReady = true;
         Step(); Check(item.Exchanger.Requests == 0,"discovery waits");
         Step(); Check(item.Exchanger.Requests == 1 && (bool)ChestRuntime.Snapshot()["pending"],"one own request");
+#if NEW_GAME
+        Check(Pets.Instance.Reserved == item.Price && Pets.Instance.Spent == 0,"normal chest reserves before dispatch");
+#endif
         Step(2); Check(item.Exchanger.Requests == 1 && item.Results == 0,"no retry while pending");
         item.Exchanger.Complete(123); item.Exchanger.Callback(123);
         Check(item.Results == 1 && item.Charges == 1 && (int)ChestRuntime.Snapshot()["own_confirmed"] == 1,"correlated callback exactly once");
+#if NEW_GAME
+        Check(Pets.Instance.Reserved == 0 && Pets.Instance.Spent == item.Price && Pets.Instance.Releases == 1,
+            "normal success spends its reservation once despite duplicate callback");
+#endif
         Step(); Shop.NormalShop.ChestIsReady = true; Step(); Step();
         Check(item.Exchanger.Requests == 2,"new observed ready cycle");
         ChestRuntime.Stop("user_stopped"); Step();
         Check(item.Exchanger.Requests == 2 && ChestRuntime.BlocksMerge,"stop preserves pending result");
         item.Exchanger.Complete(-1);
         Check(!ChestRuntime.BlocksMerge && (int)ChestRuntime.Snapshot()["failed"] == 1,"failure is not success");
+#if NEW_GAME
+        Check(Pets.Instance.Reserved == 0 && Pets.Instance.Spent == item.Price,"normal failure releases without spending");
+#endif
+        CheckEmoteAndReservations(folder);
         ChestRuntime.Start(folder,Config(),"hotkey");
         key = true; Step(); Check(!(bool)ChestRuntime.Snapshot()["enabled"],"hotkey pauses");
         Step(); Check(!(bool)ChestRuntime.Snapshot()["enabled"],"held hotkey does not repeat");
@@ -164,6 +175,18 @@ static class ChestFixture {
         Check(!ChestRuntime.BlocksMerge && item.Exchanger.Requests == requests + 2,
             "late receipt after user stop never rearms the run");
 
+#if NEW_GAME
+        ChestRuntime.Start(folder,Config(),"pre-dispatch-ledger-failure");
+        Shop.NormalShop.ChestIsReady=false; Step(); Shop.NormalShop.ChestIsReady=true; Step();
+        int beforeSetupRequests=item.Exchanger.Requests, beforeSetupSpent=Pets.Instance.Spent;
+        using (File.Open(Path.Combine(folder,"chest-ledger.json"),FileMode.Open,FileAccess.Read,FileShare.Read)) Step();
+        Check(item.Exchanger.Requests==beforeSetupRequests && Pets.Instance.Reserved==0 && Pets.Instance.Spent==beforeSetupSpent,
+            "ledger failure before dispatch releases reservation without sending or spending");
+        Check((bool)ChestRuntime.Snapshot()["unknown"] && !(bool)ChestRuntime.Snapshot()["pending"],
+            "setup fault stops safely without an outstanding chest");
+        Set("unknown",false);
+#endif
+
         ChestRuntime.Start(folder,Config(),"receipt-write-failure");
         Shop.NormalShop.ChestIsReady = false; Step(); Shop.NormalShop.ChestIsReady = true; Step(); Step();
         Step(31);
@@ -174,7 +197,53 @@ static class ChestFixture {
         Check((bool)fault["unknown"] && !(bool)fault["armed"] && (string)fault["reason"] == "result_unverified",
             "a late callback whose receipt cannot be saved still stops the run");
         Reject(delegate { ChestRuntime.Start(folder,Config(),"retry"); },"receipt write failure cannot start a new run");
+#if NEW_GAME
+        Set("unknown",false);
+        ChestRuntime.Start(folder,Config(),"post-dispatch-failure");
+        Shop.NormalShop.ChestIsReady=false; Step(); Shop.NormalShop.ChestIsReady=true; Step();
+        int beforeThrowRequests=item.Exchanger.Requests, beforeThrowSpent=Pets.Instance.Spent;
+        item.Exchanger.ThrowAfterDispatch=true;
+        Step(); Step();
+        Check(item.Exchanger.Requests==beforeThrowRequests+1 && Pets.Instance.Reserved==item.Price && Pets.Instance.Spent==beforeThrowSpent,
+            "exception after original dispatch keeps the reservation and never retries");
+        Check((bool)ChestRuntime.Snapshot()["pending"] && (bool)ChestRuntime.Snapshot()["unknown"] && !(bool)ChestRuntime.Snapshot()["armed"],
+            "possibly dispatched request remains pending and unknown");
+        Reject(delegate { ChestRuntime.Start(folder,Config(),"retry-after-dispatch"); },"possibly dispatched request cannot be started again");
+        item.Exchanger.Complete(123);
+        Check(Pets.Instance.Reserved==0 && Pets.Instance.Spent==beforeThrowSpent+item.Price && (bool)ChestRuntime.Snapshot()["unknown"],
+            "late original callback releases reservation without silently restarting a faulted run");
+#endif
         Console.WriteLine("Chest fixture: " + checks + " checks passed; synthetic requests only.");
+    }
+    static void CheckEmoteAndReservations(string folder) {
+        var emote=Shop.EmoteShop.Item;
+        Shop.EmoteShop.ChestIsReady=true;
+        ChestRuntime.Start(folder,Config(),"emote-reservation");
+#if NEW_GAME
+        int attempts=(int)ChestRuntime.Snapshot()["attempted"], spent=Pets.Instance.Spent;
+        Pets.Instance.Initialized=false;
+        Step(); Step();
+        Check(emote.Exchanger.Requests==0 && (int)ChestRuntime.Snapshot()["attempted"]==attempts && Pets.Instance.Reserved==0,
+            "refused reservation sends nothing and does not mark the ready cycle attempted");
+        Pets.Instance.Initialized=true;
+        Step();
+        Check(emote.Exchanger.Requests==1 && Pets.Instance.Reserved==emote.Price,"same ready emote chest can reserve after refusal clears");
+#else
+        Step(); Step();
+        Check(emote.Exchanger.Requests==1,"legacy emote chest dispatches without reservation API");
+#endif
+        emote.Exchanger.Complete(234); emote.Exchanger.Callback(234);
+        Check(emote.Results==1 && emote.Charges==1,"emote result and charge are processed once");
+#if NEW_GAME
+        Check(Pets.Instance.Reserved==0 && Pets.Instance.Spent==spent+emote.Price,"emote success releases and spends once");
+#endif
+        Step(); Shop.EmoteShop.ChestIsReady=true; Step(); Step();
+        emote.Exchanger.Complete(-1);
+        Check(emote.Results==2 && emote.Charges==1,"emote failure is not charged");
+#if NEW_GAME
+        Check(Pets.Instance.Reserved==0 && Pets.Instance.Spent==spent+emote.Price,"emote failure releases without another spend");
+#endif
+        ChestRuntime.Stop("user_stopped");
     }
     static class Legacy {
         internal static bool Faulted, Enabled = true;
