@@ -8,6 +8,35 @@ public static class FeatureAssembly {
         var method = new MethodDefinition(name, MethodAttributes.Public | MethodAttributes.Static, result);
         type.Methods.Add(method); return method;
     }
+    static void AddPatBranch(MethodDefinition route, Instruction entry, string mode) {
+        var types = route.Module.TypeSystem;
+        bool compact = mode.StartsWith("pat_compact", StringComparison.Ordinal);
+        int slot = compact ? 0 : (mode == "pat_shift" ? 17 : 10);
+        for (int i = 0; i <= slot + 1; i++)
+            route.Body.Variables.Add(new VariableDefinition(mode == "pat_type" ? types.Int64 : types.UInt64));
+        route.Body.InitLocals = true;
+        var parsed = route.Body.Variables[slot];
+        var forwarded = route.Body.Variables[mode == "pat_split" ? slot + 1 : slot];
+        var parsedType = mode == "pat_parser" ? types.Int64 : types.UInt64;
+        var parse = new MethodReference("Parse", parsedType, parsedType);
+        parse.Parameters.Add(new ParameterDefinition(types.String));
+        var empty = Instruction.Create(OpCodes.Ldc_I4_0);
+        var il = route.Body.Instructions;
+        il.Add(entry);
+        il.Add(Instruction.Create(OpCodes.Call, parse));
+        il.Add(compact ? Instruction.Create(OpCodes.Stloc_0) : Instruction.Create(OpCodes.Stloc_S, parsed));
+        il.Add(Instruction.Create(OpCodes.Ldloca_S, parsed));
+        il.Add(Instruction.Create(OpCodes.Ldind_I8));
+        il.Add(Instruction.Create(mode == "pat_branch" ? OpCodes.Brtrue : OpCodes.Brfalse, empty));
+        if (compact)
+            il.Add(Instruction.Create(mode == "pat_compact_split" ? OpCodes.Ldloc_1 : OpCodes.Ldloc_0));
+        else
+            il.Add(Instruction.Create(OpCodes.Ldloc, forwarded));
+        il.Add(Instruction.Create(OpCodes.Conv_I4));
+        il.Add(Instruction.Create(OpCodes.Ret));
+        il.Add(empty);
+        il.Add(Instruction.Create(OpCodes.Ret));
+    }
     public static void Main(string[] args) {
         string mode = args[1];
         using (var assembly = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("Fixture", new Version(1, 0)), "Fixture", ModuleKind.Dll)) {
@@ -58,15 +87,18 @@ public static class FeatureAssembly {
             var chest = Instruction.Create(OpCodes.Ldc_I4, mode == "other_channel" ? 201 : 101);
             var chat = Instruction.Create(OpCodes.Ldc_I4, mode == "route" ? 302 : 301);
             var emote = Instruction.Create(OpCodes.Ldc_I4, 401);
+            var pat = Instruction.Create(OpCodes.Ldstr, "456");
             var il = route.Body.Instructions;
             il.Add(Instruction.Create(OpCodes.Ldarg_0)); il.Add(Instruction.Create(OpCodes.Ldc_I4_2));
             il.Add(Instruction.Create(OpCodes.Sub));
-            il.Add(Instruction.Create(OpCodes.Switch, new[] { chest, mode == "routing" ? emote : chat, emote }));
+            il.Add(Instruction.Create(OpCodes.Switch, new[] { chest, mode == "routing" ? emote : chat, emote,
+                chest, emote, chest, mode == "pat_channel" ? emote : pat }));
             il.Add(Instruction.Create(OpCodes.Ldc_I4_M1)); il.Add(Instruction.Create(OpCodes.Ret));
             il.Add(chest);
             if (mode == "other_channel") for (int i = 0; i < 10; i++) il.Add(Instruction.Create(OpCodes.Nop));
             il.Add(Instruction.Create(OpCodes.Ret)); il.Add(chat); il.Add(Instruction.Create(OpCodes.Ret));
             il.Add(emote); il.Add(Instruction.Create(OpCodes.Ret));
+            AddPatBranch(route, pat, mode);
             var automation = new TypeDefinition("Demo", "Automation", TypeAttributes.Public, module.TypeSystem.Object);
             module.Types.Add(automation);
             var protection = new FieldDefinition("ExcludeFavorites", FieldAttributes.Private, module.TypeSystem.Boolean);
