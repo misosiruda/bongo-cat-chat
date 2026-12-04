@@ -15,12 +15,16 @@
         "Assembly-CSharp|BongoCat.SteamItemRuntime|get_IsEmote",
         "Assembly-CSharp|BongoCat.SteamItemRuntime|get_IsConsumable"
       ],
+      "methods_if_present": [
+        "Assembly-CSharp|BongoCat.Multiplayer.SteamMultiplayer|SendSnowball"
+      ],
       "route": "Assembly-CSharp|BongoCat.Multiplayer.SteamMultiplayer|OnLobbyChatMsg",
       "channel": 6
     }
   },
   "supported": [
     "8f7095bf8811672b85f2ba078135917a19ff5367e0b76d78506f3dbded3d3568",
-    "9b0b7d0fd98c7e853420e4012309cc30a5c2552bb0a4e15a38361d0dd1558418"
+    "9b0b7d0fd98c7e853420e4012309cc30a5c2552bb0a4e15a38361d0dd1558418",
+    "70fe064dbb496093f4bd1784f91cdf2dc72878fe732053264614d39210f89d81"
   ]
 }

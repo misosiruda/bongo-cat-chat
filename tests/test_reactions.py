@@ -128,6 +128,27 @@ def test_item_channel_is_separate_from_text(item):
     assert decode_event(encode('야옹 야옹 해주세요'))['type']=='message'
 
 
+@pytest.mark.parametrize('message', [
+    '234:1', '234:18446744073709551615', '234:0.25:0.75',
+    '234:-2.5:0', '234:1E-20:-3.4028235E+38',
+])
+def test_snowball_decodes_to_only_its_item(message):
+    raw = json.dumps({'Channel': 6, 'Message': message}).encode()
+    assert decode_event(raw) == {'type': 'reaction', 'kind': 'emote', 'item': 234}
+    assert decode(raw) is None
+
+
+@pytest.mark.parametrize('message', [
+    'abc:456', '2147483648:456', '123:', '123:0', '123:01', '123:-1',
+    '123:18446744073709551616', '123:１', '123:x:0.75', '123:0.25:',
+    '123::0.75', '123:0.25:0.75:1', '123:1e100:0', '123:0:3.5E38',
+    '123:NaN:0', '123:0:-Infinity', '123:1_0:0', '123:１:0', '123:1,5:2',
+])
+def test_invalid_snowball_fields_are_rejected(message):
+    with pytest.raises(InvalidMessage, match='invalid_emote'):
+        decode_event(json.dumps({'Channel': 6, 'Message': message}).encode())
+
+
 @pytest.mark.parametrize('item', [0, 927, True, None, '', '0', '-1', '+1', '01', ' 927', '9.0', '９２７', '2147483648', '9'*4000])
 def test_invalid_item_packets_are_rejected(item):
     with pytest.raises(InvalidMessage):

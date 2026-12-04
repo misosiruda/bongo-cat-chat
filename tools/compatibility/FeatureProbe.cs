@@ -12,6 +12,7 @@ using Mono.Cecil.Cil;
 public sealed class FeatureSpec {
     public string[] types { get; set; }
     public string[] methods { get; set; }
+    public string[] methods_if_present { get; set; }
     public string[] fields { get; set; }
     public string[] packets { get; set; }
     public string[] writers { get; set; }
@@ -73,10 +74,10 @@ sealed class Modules : IAssemblyResolver, IDisposable {
         if (rows.Length != 1) throw new InvalidDataException("ambiguous_method");
         return rows[0];
     }
-    internal IEnumerable<MethodDefinition> FindMethods(string key) {
+    internal IEnumerable<MethodDefinition> FindMethods(string key, bool allowMissing = false) {
         int split = key.LastIndexOf('|');
         var rows = FindType(key.Substring(0, split)).Methods.Where(m => m.Name == key.Substring(split + 1)).ToArray();
-        if (rows.Length == 0 || rows.Length > 32) throw new InvalidDataException("missing_method");
+        if ((!allowMissing && rows.Length == 0) || rows.Length > 32) throw new InvalidDataException("missing_method");
         return rows;
     }
     internal FieldDefinition FindField(string key) {
@@ -306,6 +307,10 @@ sealed class Feature {
             foreach (var constructor in type.Methods.Where(m => m.IsConstructor)) Enqueue(constructor);
         }
         foreach (string key in spec.methods ?? new string[0]) foreach (var method in modules.FindMethods(key)) Enqueue(method);
+        // Older profiles can lack this method. Every overload present in the
+        // inspected assembly contributes its signature and body to the same digest.
+        foreach (string key in spec.methods_if_present ?? new string[0])
+            foreach (var method in modules.FindMethods(key, true)) Enqueue(method);
         foreach (string key in spec.writers ?? new string[0]) {
             var field = modules.FindField(key);
             var matches = modules.types.Values.SelectMany(t => t.Methods).Where(m => m.HasBody &&

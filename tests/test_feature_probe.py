@@ -75,6 +75,43 @@ def test_missing_field_and_malformed_binary_fail_closed(fixture_tools):
     assert inspect(path) == (2, {'error': 'feature_probe_failed'})
 
 
+def test_shipped_reaction_contract_binds_both_overloads_and_the_receiver(fixture_tools, tmp_path):
+    compiler = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    helper = ROOT / 'artifacts/compatibility/FeatureProbe.exe'
+    contract = ROOT / 'src/bongo_chat/reaction-contract.json'
+    empty = tmp_path / 'Empty.cs'
+    empty.write_text('public class Empty {}')
+    assert run([compiler, '/nologo', '/target:library', f'/out:{tmp_path / "Heathen.Steamworks.dll"}',
+                empty]).returncode == 0
+
+    def digest(*symbols, spec=contract):
+        args = [compiler, '/nologo', '/target:library', '/optimize+', f'/out:{tmp_path / "Assembly-CSharp.dll"}']
+        if symbols:
+            args.append('/define:' + ';'.join(symbols))
+        built = run([*args, ROOT / 'tests/fixtures/ReactionGame.cs'])
+        assert built.returncode == 0, built.stdout.decode(errors='replace')
+        result = run([helper, tmp_path, spec])
+        assert result.returncode == 0, result.stdout
+        return json.loads(result.stdout)['reactions']
+
+    previous_spec = json.loads(contract.read_text())
+    del previous_spec['features']['reactions']['methods_if_present']
+    previous = tmp_path / 'previous.json'
+    previous.write_text(json.dumps(previous_spec))
+    legacy = digest()
+    assert legacy == digest(spec=previous)
+    senders = ('TARGET', 'COORDINATES')
+    current = digest(*senders, 'CURRENT_RECEIVER')
+    assert current != legacy
+    for symbols in [
+        (*senders, 'CURRENT_RECEIVER', 'CHANGE_TARGET'),
+        (*senders, 'CURRENT_RECEIVER', 'CHANGE_COORDINATES'),
+        ('TARGET', 'CURRENT_RECEIVER'), ('COORDINATES', 'CURRENT_RECEIVER'),
+        ('CURRENT_RECEIVER',), senders,
+    ]:
+        assert digest(*symbols) not in {current, legacy}, symbols
+
+
 @pytest.mark.parametrize('mode', ['pat_shift', 'pat_compact', 'pat_split', 'pat_compact_split',
                                   'pat_type', 'pat_parser', 'pat_branch', 'pat_channel'])
 def test_pat_route_compares_target_type_identity_and_control_flow(fixture_tools, mode):
