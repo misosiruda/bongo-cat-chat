@@ -9,8 +9,9 @@
         "Heathen.Steamworks|Heathen.SteamworksIntegration.LobbyChatMsg|ToString"
       ],
       "route": "Assembly-CSharp|BongoCat.Multiplayer.SteamMultiplayer|OnLobbyChatMsg",
-      "channel": 8
+      "channel": 8,
+      "renumbered_route_local_type": "mscorlib|System.UInt64"
     }
   },
-  "supported": ["16aa68171ffd543a615a333e94692f36d7c266048951a1d8ada14c5f13fd8835"]
+  "supported": ["0a461583498a33666ea462504c3b123160e99635b90b72345f288c580d09964b"]
 }

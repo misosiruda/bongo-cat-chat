@@ -18,6 +18,7 @@ public sealed class FeatureSpec {
     public string[] writers { get; set; }
     public string route { get; set; }
     public int channel { get; set; }
+    public string renumbered_route_local_type { get; set; }
 }
 public sealed class ProbeSpec {
     public int schema { get; set; }
@@ -230,7 +231,30 @@ sealed class Feature {
             default: throw new InvalidDataException("unsupported_dispatch");
         }
     }
-    void Route(MethodDefinition method, int channel) {
+    static object[] RouteLocal(Instruction instruction, MethodBody body, string type, Dictionary<int, int> localIds) {
+        var variable = instruction.Operand as VariableDefinition;
+        if (variable == null) {
+            // These compact loads and stores encode the slot in the opcode.
+            int index;
+            switch (instruction.OpCode.Code) {
+                case Code.Ldloc_0: case Code.Stloc_0: index = 0; break;
+                case Code.Ldloc_1: case Code.Stloc_1: index = 1; break;
+                case Code.Ldloc_2: case Code.Stloc_2: index = 2; break;
+                case Code.Ldloc_3: case Code.Stloc_3: index = 3; break;
+                default: return null;
+            }
+            variable = body.Variables[index];
+        }
+        if (Modules.TypeName(variable.VariableType) != type) return null;
+        int id;
+        if (!localIds.TryGetValue(variable.Index, out id)) {
+            id = localIds.Count;
+            localIds.Add(variable.Index, id);
+        }
+        // ldloc.0, ldloc.s and ldloc are the same load; ldloca is a different operation.
+        return new object[] { instruction.OpCode.Name.Split('.')[0], new object[] { "route_local", id, type } };
+    }
+    void Route(MethodDefinition method, int channel, string renumberedLocalType) {
         // Check the dispatch prelude and only the selected channel's reachable
         // instructions. Other channels may gain unrelated chest/emote behavior.
         if (!method.HasBody || method.Body.ExceptionHandlers.Count != 0) throw new InvalidDataException("unsupported_dispatch");
@@ -260,8 +284,15 @@ sealed class Feature {
         }
         var ordered = all.Where(selected.Contains).ToArray();
         var labels = Labels(ordered);
-        Record("route:" + MethodKey(method), ordered.Select(i => new object[] { i.OpCode.Name,
-            i == dispatch ? new object[] { "channel", channel, labels[targets[index]] } : Operand(i.Operand, labels) }).ToArray());
+        var localIds = new Dictionary<int, int>();
+        Record("route:" + MethodKey(method), ordered.Select(i => {
+            if (renumberedLocalType != null) {
+                var local = RouteLocal(i, method.Body, renumberedLocalType, localIds);
+                if (local != null) return local;
+            }
+            return new object[] { i.OpCode.Name,
+                i == dispatch ? new object[] { "channel", channel, labels[targets[index]] } : Operand(i.Operand, labels) };
+        }).ToArray());
     }
     internal string Digest(FeatureSpec spec) {
         if (spec.types != null && !automation) throw new InvalidDataException("unsupported_types");
@@ -289,7 +320,7 @@ sealed class Feature {
             if (matches.Length == 0) throw new InvalidDataException("missing_field_writer");
             foreach (var method in matches) Enqueue(method);
         }
-        if (spec.route != null) Route(modules.FindMethod(spec.route), spec.channel);
+        if (spec.route != null) Route(modules.FindMethod(spec.route), spec.channel, spec.renumbered_route_local_type);
         while (pending.Count > 0) Method(pending.Dequeue());
         if (records.Count == 0) throw new InvalidDataException("empty_feature");
         using (var buffer = new MemoryStream()) using (var writer = new BinaryWriter(buffer, Encoding.UTF8)) using (var hash = SHA256.Create()) {
