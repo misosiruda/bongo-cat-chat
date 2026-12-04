@@ -29,7 +29,10 @@ def fixture_tools(tmp_path_factory):
         'privacy': {'methods': ['Fixture|Demo.Core|GetHidden'], 'fields': ['Fixture|Demo.Core|Hidden'],
                     'writers': ['Fixture|Demo.Core|Hidden']},
         'chat': {'methods': ['Fixture|Demo.Core|Send'], 'packets': ['Fixture|Demo.Packet'],
-                 'route': 'Fixture|Demo.Core|Route', 'channel': 3}}}
+                 'route': 'Fixture|Demo.Core|Route', 'channel': 3},
+        'reactions': {'route': 'Fixture|Demo.Core|Route', 'channel': 6},
+        'pats': {'route': 'Fixture|Demo.Core|Route', 'channel': 8,
+                 'renumbered_route_local_type': 'mscorlib|System.UInt64'}}}
     contract = directory / 'contract.json'
     contract.write_text(json.dumps(spec))
     def build(mode):
@@ -70,6 +73,18 @@ def test_missing_field_and_malformed_binary_fail_closed(fixture_tools):
 
     (path / 'Fixture.dll').write_bytes(b'synthetic invalid executable')
     assert inspect(path) == (2, {'error': 'feature_probe_failed'})
+
+
+@pytest.mark.parametrize('mode', ['pat_shift', 'pat_compact', 'pat_split', 'pat_compact_split',
+                                  'pat_type', 'pat_parser', 'pat_branch', 'pat_channel'])
+def test_pat_route_compares_target_type_identity_and_control_flow(fixture_tools, mode):
+    build, inspect, _, baseline = fixture_tools
+    path, _ = build(mode)
+    code, features = inspect(path)
+    assert code == 0
+    assert (features['pats'] == baseline['pats']) == (mode in {'pat_shift', 'pat_compact'})
+    for feature in ('chat', 'reactions', 'privacy'):
+        assert features[feature] == baseline[feature]
 
 
 @pytest.fixture(scope='module')

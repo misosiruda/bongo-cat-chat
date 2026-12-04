@@ -12,6 +12,7 @@ from test_worker import ImmediateOptionalChecks
 @pytest.mark.parametrize('supported', [True, False])
 @pytest.mark.parametrize('mode', ['normal', 'pat-full', 'burst'])
 def test_worker_preserves_pat_timestamp_and_chat_when_pats_are_disabled_or_full(monkeypatch, supported, mode):
+    queued_reactions = []
     class Stop:
         tick = 0
         def is_set(self): return self.tick >= 6
@@ -36,6 +37,7 @@ def test_worker_preserves_pat_timestamp_and_chat_when_pats_are_disabled_or_full(
             return [dict(type='pat', context=context, sender='fixture-peer', target='fixture-self',
                          id=f'pat-{stop.tick}-{n}', observed=123.45)
                     for n in range(1000 if mode == 'burst' else 1)] + [
+                    dict(type='reaction', kind='emote', item=123, context=context, sender='fixture-peer', observed=99),
                     dict(type='message', context=context, sender='fixture-peer', text='합성 발언', observed=99)]
         def send(self, *args): raise AssertionError('Pats must not send anything')
     class Discovery:
@@ -46,6 +48,8 @@ def test_worker_preserves_pat_timestamp_and_chat_when_pats_are_disabled_or_full(
     monkeypatch.setattr(worker, 'running_game', lambda: Game())
     monkeypatch.setattr(worker, 'verify_compatibility', lambda *args: SimpleNamespace(check=lambda: None))
     monkeypatch.setattr(worker, 'verify_pat_compatibility', lambda *args: supported)
+    monkeypatch.setattr(worker, 'verify_reaction_compatibility', lambda *args: not supported)
+    monkeypatch.setattr(worker.ReactionAssets, 'add', lambda self, event: queued_reactions.append(event))
     monkeypatch.setattr(worker, 'OptionalFeatureChecks', ImmediateOptionalChecks)
     monkeypatch.setattr(worker, 'Steam', Steam)
     monkeypatch.setattr(worker, 'MemoryDiscovery', Discovery)
@@ -58,6 +62,7 @@ def test_worker_preserves_pat_timestamp_and_chat_when_pats_are_disabled_or_full(
     assert states[-1]['lobby_verified'] and states[-1]['send_enabled']
     assert states[-1]['pats_supported'] is supported
     assert len(messages) > 1
+    assert len(queued_reactions) == (0 if supported else len(messages))
     if supported and mode == 'burst':
         assert 0 < len(pats) <= 1024
     else:
