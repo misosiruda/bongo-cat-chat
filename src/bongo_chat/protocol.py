@@ -1,5 +1,7 @@
 """Strict, bounded decoding of the observed game protocol."""
+from ctypes import c_float
 import json
+import math
 import re
 import unicodedata
 
@@ -56,6 +58,30 @@ def _unique(pairs):
     return result
 
 
+def _positive_uint64(value):
+    return (isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,19}", value)
+            and int(value) <= 2**64 - 1)
+
+
+def _game_coordinate(value):
+    # SendSnowball formats each Vector2 component as an invariant-culture Single.
+    return (re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value)
+            and math.isfinite(c_float(float(value)).value))
+
+
+def _emote_item(message):
+    if not isinstance(message, str):
+        raise InvalidMessage("invalid_emote")
+    fields = message.split(":", 3)
+    item = fields[0]
+    if (not re.fullmatch(r"[1-9][0-9]{0,9}", item) or int(item) > 2147483647
+            or len(fields) == 2 and not _positive_uint64(fields[1])
+            or len(fields) == 3 and not all(_game_coordinate(v) for v in fields[1:])
+            or len(fields) > 3):
+        raise InvalidMessage("invalid_emote")
+    return int(item)
+
+
 def decode_event(raw: bytes) -> dict | None:
     if not raw or len(raw) > MAX_PACKET:
         raise InvalidMessage("packet_size")
@@ -69,15 +95,11 @@ def decode_event(raw: bytes) -> dict | None:
         raise InvalidMessage("invalid_channel")
     if envelope["Channel"] == 8:
         target = envelope.get("Message")
-        if not isinstance(target, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", target) or int(target) > 2**64 - 1:
+        if not _positive_uint64(target):
             raise InvalidMessage("invalid_pat_target")
         return {"type": "pat", "target": target}
     if envelope["Channel"] == 6:
-        # SendEmote serializes the item definition ID as a decimal string.
-        item = envelope.get("Message")
-        if not isinstance(item, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", item) or int(item) > 2147483647:
-            raise InvalidMessage("invalid_emote")
-        return {"type": "reaction", "kind": "emote", "item": int(item)}
+        return {"type": "reaction", "kind": "emote", "item": _emote_item(envelope.get("Message"))}
     if envelope["Channel"] != 3:
         return None
     text = validate_text(envelope.get("Message"))
