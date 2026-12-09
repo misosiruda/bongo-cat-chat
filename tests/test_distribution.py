@@ -229,7 +229,8 @@ def test_packaged_merge_contract_matches_source_and_rejects_drift(tmp_path, monk
         (tmp_path / 'Bridge.cs').write_bytes(b'changed source')
         contract['source_sha256'] = hashlib.sha256(b'changed source').hexdigest()
     if change == 'payload':(tmp_path / 'MergePrepare.exe').write_bytes(b'changed payload')
-    encoded = json.dumps(contract)
+    # Match prepare-assets.ps1's compact output before testing oversized input.
+    encoded = json.dumps(contract, separators=(',', ':'))
     if change == 'oversized':
         encoded = encoded.ljust(16385)
     (tmp_path / 'contract.json').write_text(encoded)
