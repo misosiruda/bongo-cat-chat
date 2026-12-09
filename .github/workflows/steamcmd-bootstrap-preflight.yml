@@ -23,6 +23,11 @@ jobs:
             $result = & (Join-Path $p 'steamcmd.exe') '+quit' 2>&1 | Out-String
             $rc = $LASTEXITCODE
             Write-Output $result
+            if ($rc -eq 7 -and $result -match 'Download [Cc]omplete' -and $result -match 'Loading Steam API.*OK' -and $result -notmatch 'Fatal Error') {
+              $result = & (Join-Path $p 'steamcmd.exe') '+quit' 2>&1 | Out-String
+              $rc = $LASTEXITCODE
+              Write-Output $result
+            }
             if ($rc -ne 0 -or $result -notmatch 'Steam Console Client' -or $result -notmatch 'Loading Steam API.*OK' -or $result -match 'Fatal Error') {
               throw "SteamCMD did not finish bootstrap and load its API (exit $rc)"
             }
