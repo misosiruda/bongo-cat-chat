@@ -358,7 +358,7 @@ def assets(tmp_path, monkeypatch):
                      ('FeatureProbe.exe','probe_sha256'),('feature-spec.json','spec_sha256')]:
         content=json.dumps(contract['probe']).encode() if name=='feature-spec.json' else ('synthetic '+name).encode()
         (folder/name).write_bytes(content);contract[key]=hashlib.sha256(content).hexdigest()
-    (folder/'contract.json').write_text(json.dumps(contract))
+    (folder/'contract.json').write_text(json.dumps(contract, separators=(',', ':')))
     def probe(command, **kwargs):
         assert command[0]==str(folder/'FeatureProbe.exe') and kwargs['timeout']==20
         modules={p.name:'11111111-2222-3333-4444-555555555555' for p in (game/'BongoCat_Data/Managed').glob('*.dll')}
@@ -397,7 +397,7 @@ def test_reviewed_automation_profiles_keep_exact_feature_and_dependency_binding(
     # synthetic files; no installed game or process is needed.
     profile = contract['profiles'][profile_index]
     profile['files'] = json.loads(json.dumps(contract['profiles'][0]['files']))
-    (folder/'contract.json').write_text(json.dumps(contract))
+    (folder/'contract.json').write_text(json.dumps(contract, separators=(',', ':')))
     probe = subprocess.run
     features = dict(profile['features'])
     def observed(*args, **kwargs):
@@ -416,7 +416,7 @@ def test_reviewed_automation_profiles_keep_exact_feature_and_dependency_binding(
         features[feature] = original
     # An approved fingerprint cannot borrow another profile's dependency pins.
     profile['files']['BongoCat.exe'] = ['0'*64]
-    (folder/'contract.json').write_text(json.dumps(contract))
+    (folder/'contract.json').write_text(json.dumps(contract, separators=(',', ':')))
     with pytest.raises(RuntimeError, match='^unsupported_(automation_features|game_files)$'):
         validate_assets(game, folder)
 
@@ -461,7 +461,7 @@ def test_contract_cannot_omit_required_json_dependency(assets):
     game, folder, contract = assets
     contract['probe']['pinned_assemblies'].remove('System.Numerics.dll')
     contract['profiles'][0]['files'].pop('BongoCat_Data/Managed/System.Numerics.dll')
-    (folder/'contract.json').write_text(json.dumps(contract))
+    (folder/'contract.json').write_text(json.dumps(contract, separators=(',', ':')))
     with pytest.raises(RuntimeError, match='^bridge_assets_missing$'):
         validate_assets(game, folder)
 
@@ -501,7 +501,7 @@ def test_malformed_contract_fails_closed(assets,change):
     if change=='cross_profile':contract['profiles'][0]['files'].pop('BongoCat.exe')
     if change=='traversal':contract['probe']['pinned_assemblies'][0]='../untrusted.dll'
     if change=='legacy_schema':contract['schema']=5
-    (folder/'contract.json').write_text(json.dumps(contract))
+    (folder/'contract.json').write_text(json.dumps(contract, separators=(',', ':')))
     with pytest.raises(RuntimeError,match='bridge_assets_missing'):validate_assets(game,folder)
 
 
@@ -537,6 +537,9 @@ def test_probe_error_requires_the_exact_failure_record(assets, monkeypatch, code
 @pytest.mark.parametrize('change', ['valid', 'missing', 'changed', 'wrong_feature', 'missing_identity', 'changed_during_probe', 'legacy'])
 def test_profile_specific_dependencies_preserve_old_profiles_and_bind_new_ones(assets, monkeypatch, change):
     game, folder, contract = assets
+    # This scenario compares two synthetic profiles. Every shipped profile is
+    # exercised separately by test_reviewed_automation_profiles_keep_exact_feature_and_dependency_binding.
+    contract['profiles'] = [contract['profiles'][0]]
     extra_name = 'Fixture.Optional.dll'
     extra_key = 'BongoCat_Data/Managed/' + extra_name
     contract['probe']['optional_pinned_assemblies'].append(extra_name)
@@ -549,7 +552,7 @@ def test_profile_specific_dependencies_preserve_old_profiles_and_bind_new_ones(a
     spec = folder / 'feature-spec.json'
     spec.write_text(json.dumps(contract['probe']))
     contract['spec_sha256'] = hashlib.sha256(spec.read_bytes()).hexdigest()
-    (folder / 'contract.json').write_text(json.dumps(contract))
+    (folder / 'contract.json').write_text(json.dumps(contract, separators=(',', ':')))
     if change != 'legacy':
         (game.root / 'BongoCat.exe').write_bytes(b'new build')
         if change != 'missing':
@@ -579,6 +582,7 @@ def test_profile_specific_dependencies_preserve_old_profiles_and_bind_new_ones(a
 
 def test_unused_dependency_of_another_candidate_does_not_block_legacy(assets, monkeypatch):
     game, folder, contract = assets
+    contract['profiles'] = [contract['profiles'][0]]
     name = 'Fixture.Unused.dll'
     key = 'BongoCat_Data/Managed/' + name
     contract['probe']['optional_pinned_assemblies'].append(name)
@@ -589,7 +593,7 @@ def test_unused_dependency_of_another_candidate_does_not_block_legacy(assets, mo
     spec = folder / 'feature-spec.json'
     spec.write_text(json.dumps(contract['probe']))
     contract['spec_sha256'] = hashlib.sha256(spec.read_bytes()).hexdigest()
-    (folder / 'contract.json').write_text(json.dumps(contract))
+    (folder / 'contract.json').write_text(json.dumps(contract, separators=(',', ':')))
     original_open = Path.open
     def unreadable(path, *args, **kwargs):
         if path == game.root / key:
