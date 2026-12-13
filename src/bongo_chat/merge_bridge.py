@@ -16,6 +16,8 @@ from .auto_merge import InputRefused, Observation, Receipt, GROUP_BY_CATEGORY
 from .environment import running_game
 from .updates import atomic_json
 
+BRIDGE_JSON_MAX_BYTES = 16 * 1024
+
 
 class CommandRefused(RuntimeError):
     """The game acknowledged rejection before chest dispatch; no automatic retry."""
@@ -58,15 +60,20 @@ def shared_reader(path):
         raise
 
 
-def read_json(path):
+def read_json_with_size(path):
+    """Count exactly the bytes the app reads, including a possible UTF-8 BOM."""
     with shared_reader(path) as stream:
-        raw = stream.read(16385)
-    if len(raw) > 16384:
+        raw = stream.read(BRIDGE_JSON_MAX_BYTES + 1)
+    if len(raw) > BRIDGE_JSON_MAX_BYTES:
         raise ValueError('oversized_bridge_file')
     result = json.loads(raw.decode('utf-8-sig'))
     if not isinstance(result, dict):
         raise ValueError('invalid_bridge_file')
-    return result
+    return result, len(raw)
+
+
+def read_json(path):
+    return read_json_with_size(path)[0]
 
 
 def replace_observation(source, target):

@@ -73,7 +73,7 @@ def file_hashes(root, names, optional=()):
     return result
 
 
-def validate_game_files(root, contract, assets=None):
+def validate_game_files(root, contract, assets=None, *, diagnostics=None):
     from .merge_install import asset_directory
     assets = assets or asset_directory()
     spec, profiles = checked_contract(contract)
@@ -105,6 +105,10 @@ def validate_game_files(root, contract, assets=None):
     try:
         if json.loads((assets / 'feature-spec.json').read_text(encoding='utf-8-sig')) != spec:
             raise RuntimeError('bridge_binary_changed')
+        # Only failures are reported. Track the actual run, since a second
+        # file read can raise precisely the same error as the first one.
+        if diagnostics is not None:
+            diagnostics['feature_check'] = 'failed'
         process = subprocess.run([str(assets / 'FeatureProbe.exe'), str(root / 'BongoCat_Data/Managed'),
                                   str(assets / 'feature-spec.json')], capture_output=True, timeout=20,
                                  creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
@@ -128,10 +132,14 @@ def validate_game_files(root, contract, assets=None):
             raise ValueError
     except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
         raise RuntimeError('automation_probe_failed') from None
+    if diagnostics is not None:
+        diagnostics['feature_check'] = 'inconclusive'
     if {n: before[n] for n in names} != file_hashes(root, names):
         raise RuntimeError('automation_files_changed')
     matching = [p for p in candidates if features == p['features']]
     if not matching:
+        if diagnostics is not None:
+            diagnostics['feature_check'] = 'mismatch'
         raise RuntimeError('unsupported_automation_features')
     for profile in matching:
         used = set(profile['files']) | {MANAGED + n for n in spec['assemblies']}
@@ -142,7 +150,11 @@ def validate_game_files(root, contract, assets=None):
                 raise RuntimeError('automation_files_changed')
             break
     else:
+        if diagnostics is not None:
+            diagnostics['feature_check'] = 'failed'
         raise RuntimeError('automation_probe_failed')
+    if diagnostics is not None:
+        diagnostics.pop('feature_check', None)
     # Hashes here bind one validated observation to compilation/attachment;
     # they are not a second support allowlist.
     return {'files': before, 'modules': modules, 'features': features}

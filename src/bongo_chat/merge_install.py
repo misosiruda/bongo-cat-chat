@@ -131,7 +131,9 @@ def _check_prior_modules(reader):
         node = reader.pointer(node + 8)
 
 
-def validate_assets(game, assets):
+def validate_assets(game, assets, diagnostics=None):
+    if diagnostics is not None:
+        diagnostics['feature_check'] = 'not_run'
     try:
         contract = read_json(assets/'contract.json')
         schema = contract['schema']
@@ -142,7 +144,7 @@ def validate_assets(game, assets):
                 raise RuntimeError('bridge_binary_changed')
     except (OSError,KeyError,ValueError,TypeError):
         raise RuntimeError('bridge_assets_missing') from None
-    validate_game_files(game.root, contract, assets)
+    validate_game_files(game.root, contract, assets, diagnostics=diagnostics)
     return assets,contract
 
 
@@ -263,7 +265,7 @@ def _connect(details):
     from .merge_connection import InteractiveAdapter
     game = running_game()
     details['phase'] = 'validate_assets'
-    assets, contract = validate_assets(game,asset_directory())
+    assets, contract = validate_assets(game, asset_directory(), details)
     details['phase'] = 'open_process'
     k = kernel()
     handle = k.OpenProcess(0x043a,False,game.pid)

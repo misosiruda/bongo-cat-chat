@@ -222,11 +222,15 @@ def test_reader_does_not_block_atomic_snapshot_replacement(tmp_path):
     assert read_json(path)=={'generation':101}
 
 
-def test_shared_json_reader_preserves_size_and_object_validation(tmp_path):
-    path=tmp_path/'snapshot.json'
+@pytest.mark.parametrize('name', ['snapshot.json', 'session.json', 'response.json'])
+def test_shared_json_reader_preserves_size_and_object_validation(tmp_path, name):
+    path=tmp_path/name
     path.write_bytes(b'\xef\xbb\xbf{"ready":true}')
     assert read_json(path)=={'ready':True}
     path.write_bytes(b'[]')
     with pytest.raises(ValueError,match='invalid_bridge_file'):read_json(path)
-    path.write_bytes(b' '*16385)
+    valid = b'{"ready":true}'.ljust(16384)
+    path.write_bytes(valid)
+    assert read_json(path)=={'ready':True}
+    path.write_bytes(valid + b' ')
     with pytest.raises(ValueError,match='oversized_bridge_file'):read_json(path)

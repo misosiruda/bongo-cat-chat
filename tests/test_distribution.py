@@ -211,8 +211,10 @@ def test_source_fallback_rejects_corruption_and_cleans_temporary_files(tmp_path,
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize('change', [None, 'oversized', 'old_schema', 'missing_files', 'missing_variant', 'source', 'payload'])
+@pytest.mark.parametrize('change', [None, 16383, 16384, 16385, 'truncated', 'missing', 'missing_digest',
+                                    'old_schema', 'missing_files', 'missing_variant', 'source', 'payload'])
 def test_packaged_merge_contract_matches_source_and_rejects_drift(tmp_path, monkeypatch, change):
+    from bongo_chat.merge_bridge import read_json
     monkeypatch.syspath_prepend(str(ROOT / 'tools'))
     module = tool('verify_review_bundle')
     expected = json.loads((ROOT / 'tools/merge_bridge/local-contract.json').read_text())
@@ -229,13 +231,29 @@ def test_packaged_merge_contract_matches_source_and_rejects_drift(tmp_path, monk
         (tmp_path / 'Bridge.cs').write_bytes(b'changed source')
         contract['source_sha256'] = hashlib.sha256(b'changed source').hexdigest()
     if change == 'payload':(tmp_path / 'MergePrepare.exe').write_bytes(b'changed payload')
-    # Match prepare-assets.ps1's compact output before testing oversized input.
-    encoded = json.dumps(contract, separators=(',', ':'))
-    if change == 'oversized':
-        encoded = encoded.ljust(16385)
-    (tmp_path / 'contract.json').write_text(encoded)
-    if change is None:
-        module.verify_merge_assets(tmp_path)
+    if change == 'missing_digest':del contract['source_sha256']
+    encoded = json.dumps(contract, separators=(',', ':')).encode() + b'\r\n'
+    if isinstance(change, int):
+        encoded = b'\xef\xbb\xbf' + encoded
+        assert len(encoded) <= change
+        encoded += b' ' * (change - len(encoded))
+        assert len(encoded) == change and json.loads(encoded) == contract
+    if change == 'truncated':
+        encoded = encoded.rstrip()[:-1]
+        assert len(encoded) < 16384
+    path = tmp_path / 'contract.json'
+    if change != 'missing':
+        path.write_bytes(encoded)
+    if change in (None, 16383, 16384):
+        assert read_json(path) == contract
+        assert module.verify_merge_assets(tmp_path) == {
+            'bytes': len(encoded), 'limit_bytes': 16384, 'remaining_bytes': 16384 - len(encoded)}
+    elif change in (16385, 'truncated'):
+        with pytest.raises(ValueError, match='oversized_bridge_file' if change == 16385 else 'Expecting'):
+            read_json(path)
+        reason = 'exceeds 16384 bytes' if change == 16385 else 'unreadable by the app'
+        with pytest.raises(ValueError, match=reason):
+            module.verify_merge_assets(tmp_path)
     else:
         with pytest.raises(ValueError, match='Packaged merge'):
             module.verify_merge_assets(tmp_path)
