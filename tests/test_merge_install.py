@@ -437,6 +437,11 @@ def test_reviewed_automation_profiles_keep_exact_feature_and_dependency_binding(
     # synthetic files; no installed game or process is needed.
     profile = contract['profiles'][profile_index]
     profile['files'] = json.loads(json.dumps(contract['profiles'][0]['files']))
+    if profile_index:
+        # The fixture originally binds profile 0 to these synthetic files too.
+        # Give this scenario exactly one matching file profile, as the real
+        # per-build dependencies do, before testing borrowed feature hashes.
+        contract['profiles'][0]['files']['BongoCat.exe'] = ['f' * 64]
     (folder/'contract.json').write_text(json.dumps(contract, separators=(',', ':')))
     probe = subprocess.run
     features = dict(profile['features'])
@@ -450,9 +455,12 @@ def test_reviewed_automation_profiles_keep_exact_feature_and_dependency_binding(
     assert validate_assets(game, folder) == (folder, contract)
     for feature in ('chest', 'merge', 'inventory'):
         original = features[feature]
-        features[feature] = '0'*64
-        with pytest.raises(RuntimeError, match='^unsupported_automation_features$'):
-            validate_assets(game, folder)
+        # A supported feature from another build must not authorize a mixed set.
+        borrowed = {p['features'][feature] for p in contract['profiles']}
+        for changed in {'0' * 64} | (borrowed - {original}):
+            features[feature] = changed
+            with pytest.raises(RuntimeError, match='^unsupported_automation_features$'):
+                validate_assets(game, folder)
         features[feature] = original
     # An approved fingerprint cannot borrow another profile's dependency pins.
     profile['files']['BongoCat.exe'] = ['0'*64]
