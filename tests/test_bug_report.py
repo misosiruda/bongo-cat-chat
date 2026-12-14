@@ -74,6 +74,10 @@ def test_incomplete_or_unknown_chat_state_is_not_reported_as_ready(overrides):
 
 
 def test_malformed_and_untrusted_fields_cannot_enter_a_public_report():
+    for check in (['not_run'], 'private-name', 'passed', None):
+        assert clean_details(dict(phase='validate_assets', feature_check=check)) == {'phase': 'validate_assets'}
+    assert clean_details(dict(phase='bootstrap', feature_check='failed')) == {'phase': 'bootstrap'}
+    assert clean_details(dict(feature_check='failed')) == {}
     assert clean_details(dict(phase=['bootstrap'], status=True, stage=1000, load_error=-1,
                              winerror='C:/secret', managed_exception=1, source='private')) == {}
     result = collect('app', {'notice': 'private-chat', 'game_build': 'private-build'}, {'state': 'private-path', 'error': 'private-error',
@@ -224,10 +228,22 @@ def test_github_draft_contains_exact_preview_and_has_bounded_url(language):
         preview.get(None)
 
 
-@pytest.mark.parametrize('area,button', [('app', 'settings-button'), ('chest', 'chest-open'), ('merge', 'merge-open')])
-def test_real_report_ui_previews_copies_then_opens_exact_draft(qt_chat, monkeypatch, area, button):
+@pytest.mark.parametrize('area,button,language', [
+    ('app', 'settings-button', 'ko'), ('chest', 'chest-open', 'ko'), ('merge', 'merge-open', 'ko'),
+    ('chest', 'chest-open', 'en'), ('merge', 'merge-open', 'en'),
+])
+def test_real_report_ui_previews_copies_then_opens_exact_draft(qt_chat, monkeypatch, area, button, language):
     app, controller, page = qt_chat
-    controller.merge_connection = failed_connection()
+    controller.dispatch({'action': 'setting', 'key': 'language', 'value': language})
+    wait_until(app, lambda: js(app, page, 'document.documentElement.lang') == language)
+    connection = controller.merge_connection = failed_connection()
+    connection.connector = lambda: pytest.fail('unexpected reconnection')
+    if area != 'app':
+        connection.error = 'unsupported_game_files'
+        for check in ('inconclusive', 'not_run'):
+            connection.diagnostics.append(dict(phase='validate_assets', error=connection.error,
+                feature_check=check, account='private-account', lobby='private-lobby', path='C:/private-path',
+                token='secret-token', exception='private-exception', chat='private-chat', method='private-code'))
     opened = []
     monkeypatch.setattr(desktop.QDesktopServices, 'openUrl', lambda url: opened.append(url.toString()) or True)
     app.clipboard().setText('untouched clipboard')
@@ -236,6 +252,9 @@ def test_real_report_ui_previews_copies_then_opens_exact_draft(qt_chat, monkeypa
     wait_until(app, lambda: js(app, page, "!document.querySelector('#bug-report-copy').disabled"))
     body = js(app, page, "document.querySelector('#bug-report-preview').textContent")
     assert 'attach_not_confirmed_no_retry' in body and '"stage": 7' in body
+    if area != 'app':
+        assert body.index('"feature_check": "inconclusive"') < body.index('"feature_check": "not_run"')
+        assert body.count('"feature_check"') == 2 and 'private-' not in body
     assert '보존할 기록' not in body and 'fixture-self' not in body and 'secret-token' not in body
     assert opened == [] and app.clipboard().text() == 'untouched clipboard'
     assert controller.worker is None and not controller.service.storage_error
@@ -244,7 +263,8 @@ def test_real_report_ui_previews_copies_then_opens_exact_draft(qt_chat, monkeypa
     js(app, page, "document.querySelector('#bug-report-open').click()")
     wait_until(app, lambda: len(opened) == 1)
     assert parse_qs(urlsplit(opened[0]).query)['body'] == [body]
-    wait_until(app, lambda: js(app, page, "document.querySelector('#bug-report-status').textContent.includes('등록을 눌러야')"))
+    message = '등록을 눌러야' if language == 'ko' else 'submit the issue'
+    wait_until(app, lambda: message in js(app, page, "document.querySelector('#bug-report-status').textContent"))
     old_id = controller.bug_report.current['id']
     js(app, page, "document.querySelector('#bug-report-dialog').close()")
     wait_until(app, lambda: controller.bug_report.current is None)

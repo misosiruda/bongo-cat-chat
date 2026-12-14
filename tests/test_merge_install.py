@@ -449,12 +449,72 @@ def test_json_dependency_is_checked_before_process_access_and_can_be_repaired(as
     for _ in range(2):
         with pytest.raises(RuntimeError, match='^'+expected+'$') as failure:
             merge_install.connect()
-        assert failure.value.connection_diagnostics == {'phase':'validate_assets'}
+        assert failure.value.connection_diagnostics == {'phase':'validate_assets', 'feature_check':'not_run'}
     assert ledger.read_bytes() == b'preserve existing unresolved result'
     assert not list((tmp_path/'profile').rglob('attach-attempt.json'))
     monkeypatch.setattr(Path, 'open', original_open)
     dependency.write_bytes(original)  # Synthetic fixture only; product does not repair game files.
     assert validate_assets(game, folder) == (folder, contract)
+
+
+@pytest.mark.parametrize('case,error,check', [
+    ('bad_contract', 'bridge_assets_missing', 'not_run'),
+    ('initial_files', 'unsupported_game_files', 'not_run'),
+    ('probe', 'automation_probe_failed', 'failed'),
+    ('dependency', 'automation_dependency_unverified', 'failed'),
+    ('features', 'unsupported_automation_features', 'mismatch'),
+    ('changed', 'automation_files_changed', 'inconclusive'),
+    ('recheck', 'unsupported_game_files', 'inconclusive'),
+])
+def test_feature_check_reports_only_the_current_attempt(assets, monkeypatch, case, error, check):
+    from bongo_chat import automation_compat
+    from bongo_chat.merge_connection import MergeConnection
+
+    game, folder, _ = assets
+    monkeypatch.setattr(merge_install, 'running_game', lambda: game)
+    monkeypatch.setattr(merge_install, 'asset_directory', lambda: folder)
+    monkeypatch.setattr(merge_install, 'kernel', lambda: pytest.fail('unexpected process access'))
+    probe = subprocess.run
+    runs = []
+
+    def simulate(*args, **kwargs):
+        runs.append(case)
+        if case == 'probe':
+            raise OSError('private error')
+        if case == 'dependency':
+            return SimpleNamespace(returncode=2, stdout=b'{"error":"automation_dependency_unverified"}')
+        result = probe(*args, **kwargs)
+        if case == 'features':
+            data = json.loads(result.stdout)
+            data['features']['chest'] = '0' * 64
+            result.stdout = json.dumps(data).encode()
+        if case == 'changed':
+            (game.root / 'BongoCat.exe').write_bytes(b'changed fixture')
+        if case == 'recheck':
+            def failed_read(*args):
+                raise RuntimeError('unsupported_game_files')
+            monkeypatch.setattr(automation_compat, 'file_hashes', failed_read)
+        return result
+
+    monkeypatch.setattr(subprocess, 'run', simulate)
+    if case == 'bad_contract':
+        (folder / 'contract.json').write_bytes(b'{')
+    if case == 'initial_files':
+        (game.root / 'BongoCat.exe').write_bytes(b'unsupported fixture')
+    connection = MergeConnection()
+    connection._connect()
+    assert connection.diagnostic_snapshot() == {
+        'state': 'error', 'error': error,
+        'attempts': [{'phase': 'validate_assets', 'error': error, 'feature_check': check}],
+    }
+    assert runs == ([] if check == 'not_run' else [case])
+
+
+def test_successful_validation_leaves_no_failure_status(assets):
+    game, folder, contract = assets
+    details = {'phase': 'validate_assets'}
+    assert validate_assets(game, folder, details) == (folder, contract)
+    assert details == {'phase': 'validate_assets'}
 
 
 def test_contract_cannot_omit_required_json_dependency(assets):

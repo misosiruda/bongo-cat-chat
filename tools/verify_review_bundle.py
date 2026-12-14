@@ -15,7 +15,7 @@ from audit_distribution import ROOT, inspect_bundle
 
 # CI installs the locked dependencies and runs this script from the checkout.
 sys.path.insert(0, str(ROOT / 'src'))
-from bongo_chat.merge_bridge import read_json
+from bongo_chat.merge_bridge import BRIDGE_JSON_MAX_BYTES, read_json_with_size
 
 
 def verify_winrt(app):
@@ -53,8 +53,10 @@ assert toast.tag == 'verification'
 
 def verify_merge_assets(merge_assets):
     try:
-        contract = read_json(merge_assets / 'contract.json')
-    except ValueError as exc:
+        contract, size = read_json_with_size(merge_assets / 'contract.json')
+    except (OSError, ValueError, RecursionError) as exc:
+        if str(exc) == 'oversized_bridge_file':
+            raise ValueError(f'Packaged merge contract exceeds {BRIDGE_JSON_MAX_BYTES} bytes') from exc
         raise ValueError('Packaged merge contract is unreadable by the app') from exc
     expected = json.loads((ROOT / 'tools/merge_bridge/local-contract.json').read_text(encoding='utf-8'))
     if any(contract.get(key) != expected[key] for key in ('schema', 'profiles', 'probe')):
@@ -65,8 +67,9 @@ def verify_merge_assets(merge_assets):
         raise ValueError('Packaged merge source differs from this checkout')
     for name, key in [('Bridge.cs', 'source_sha256'), ('MergePrepare.exe', 'prepare_sha256'), ('Mono.Cecil.dll', 'cecil_sha256'),
                       ('FeatureProbe.exe', 'probe_sha256'), ('feature-spec.json', 'spec_sha256')]:
-        if hashlib.sha256((merge_assets / name).read_bytes()).hexdigest() != contract[key]:
+        if hashlib.sha256((merge_assets / name).read_bytes()).hexdigest() != contract.get(key):
             raise ValueError('Packaged merge payload digest mismatch')
+    return {'bytes': size, 'limit_bytes': BRIDGE_JSON_MAX_BYTES, 'remaining_bytes': BRIDGE_JSON_MAX_BYTES - size}
 
 
 def main():
@@ -98,7 +101,8 @@ def main():
             raise ValueError(f'Incorrect signing metadata: {target.name}: {product}')
         products[str(target.relative_to(bundle))] = product
     # A developer's editable install must never supply stale UI/config assets.
-    verify_merge_assets(app / '_internal/bongo_chat/merge-assets')
+    merge_contract = verify_merge_assets(app / '_internal/bongo_chat/merge-assets')
+    print('Packaged merge contract:', merge_contract)
     for relative in ('ui/index.html', 'ui/app.js', 'ui/messenger.css', 'ui/translations.json', 'ui/app-icon.png',
                      'ui/app-icon.ico', 'ui/favicon.ico', 'update-config.json', 'feature-contract.json', 'reaction-contract.json', 'pat-contract.json'):
         if (app / '_internal/bongo_chat' / relative).read_bytes() != (ROOT / 'src/bongo_chat' / relative).read_bytes():
@@ -125,7 +129,11 @@ def main():
     smoke = json.loads(report.read_text(encoding='utf-8')) if report.exists() else {}
     if completed.returncode or not smoke.get('renderer') or smoke.get('console_errors') or smoke.get('steam_connected'):
         raise ValueError(f'Frozen offline smoke failed: {completed.returncode}, {smoke}')
-    (evidence / 'bundle-validation.json').write_text(json.dumps({'version': version, 'products': products, 'notice_hashes': hashes, 'native_files': len(audit['native_files']), 'known_blockers': [], 'offline_renderer': smoke, 'bundled_winrt': True, 'authenticode': 'unsigned review candidate'}, indent=2), encoding='utf-8')
+    validation = {'version': version, 'products': products, 'notice_hashes': hashes,
+                  'native_files': len(audit['native_files']), 'known_blockers': [],
+                  'offline_renderer': smoke, 'bundled_winrt': True, 'merge_contract': merge_contract,
+                  'authenticode': 'unsigned review candidate'}
+    (evidence / 'bundle-validation.json').write_text(json.dumps(validation, indent=2), encoding='utf-8')
     print('Bundle notices, dependency guards and frozen offline renderer verified')
 
 

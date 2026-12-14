@@ -39,6 +39,7 @@ PHASES = frozenset({'find_game', 'validate_assets', 'open_process', 'session_pat
     'bootstrap', 'write_attach_result'})
 NATIVE_ERRORS = frozenset({'bootstrap_outcome_unknown_no_retry', 'bootstrap_thread_failed_no_retry',
                          'bootstrap_result_unreadable_no_retry', 'native_os_error', 'native_failed'})
+FEATURE_CHECKS = frozenset({'not_run', 'failed', 'mismatch', 'inconclusive'})
 
 
 def clean_details(value):
@@ -51,6 +52,9 @@ def clean_details(value):
         item = value.get(key)
         if isinstance(item, str) and item in allowed:
             result[key] = item
+    check = value.get('feature_check')
+    if result.get('phase') == 'validate_assets' and isinstance(check, str) and check in FEATURE_CHECKS:
+        result['feature_check'] = check
     for key, maximum in (('status', 2), ('stage', 8), ('load_error', 65535), ('winerror', 65535)):
         item = value.get(key)
         if type(item) is int and 0 <= item <= maximum:
