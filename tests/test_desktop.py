@@ -58,6 +58,10 @@ def close_chat(app, controller, view):
     app.sendPostedEvents(page, QEvent.Type.DeferredDelete)
     view.deleteLater()
     app.sendPostedEvents(view, QEvent.Type.DeferredDelete)
+    # The controller has no Qt parent. Its callbacks can keep the Python
+    # wrapper alive after the fixture, along with the native polling timer.
+    controller.deleteLater()
+    app.sendPostedEvents(controller, QEvent.Type.DeferredDelete)
     app.processEvents()
 
 
@@ -69,9 +73,13 @@ def test_chat_teardown_destroys_page_before_profile(tmp_path):
     destroyed = []
     page.destroyed.connect(lambda: destroyed.append('page'))
     page.profile().destroyed.connect(lambda: destroyed.append('profile'))
+    released = set()
+    controller.destroyed.connect(lambda: released.add('controller'))
+    controller.timer.destroyed.connect(lambda: released.add('timer'))
     view.show()
     close_chat(app, controller, view)
     assert destroyed == ['page', 'profile']
+    assert released == {'controller', 'timer'}
 
 
 def test_unattended_recovery_setting_in_renderer(qt_chat):
