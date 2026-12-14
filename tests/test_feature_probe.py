@@ -75,7 +75,7 @@ def test_missing_field_and_malformed_binary_fail_closed(fixture_tools):
     assert inspect(path) == (2, {'error': 'feature_probe_failed'})
 
 
-def test_shipped_reaction_contract_binds_both_overloads_and_the_receiver(fixture_tools, tmp_path):
+def test_shipped_reaction_contract_binds_senders_receiver_and_item_semantics(fixture_tools, tmp_path):
     compiler = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     helper = ROOT / 'artifacts/compatibility/FeatureProbe.exe'
     contract = ROOT / 'src/bongo_chat/reaction-contract.json'
@@ -106,6 +106,11 @@ def test_shipped_reaction_contract_binds_both_overloads_and_the_receiver(fixture
     for symbols in [
         (*senders, 'CURRENT_RECEIVER', 'CHANGE_TARGET'),
         (*senders, 'CURRENT_RECEIVER', 'CHANGE_COORDINATES'),
+        (*senders, 'CURRENT_RECEIVER', 'CHANGE_EMOTE_SENDER'),
+        (*senders, 'CURRENT_RECEIVER', 'CHANGE_ITEM_CONSTRUCTOR'),
+        (*senders, 'CURRENT_RECEIVER', 'CHANGE_EMOTE_TYPE'),
+        (*senders, 'CURRENT_RECEIVER', 'CHANGE_CONSUMABLE_TYPE'),
+        (*senders, 'CURRENT_RECEIVER', 'CHANGE_TAG_HELPER'),
         ('TARGET', 'CURRENT_RECEIVER'), ('COORDINATES', 'CURRENT_RECEIVER'),
         ('CURRENT_RECEIVER',), senders,
     ]:
