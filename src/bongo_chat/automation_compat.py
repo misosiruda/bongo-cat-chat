@@ -27,7 +27,7 @@ def checked_contract(contract):
     try:
         spec, profiles = contract['probe'], contract['profiles']
         require(contract['schema'] == 6 and spec['schema'] == 2)
-        require(set(spec['features']) == FEATURES)
+        require(isinstance(spec['features'], dict) and set(spec['features']) == FEATURES)
         require(spec['assemblies'] == ['Assembly-CSharp.dll', 'System.Core.dll'])
         pins = spec['pinned_assemblies']
         require(isinstance(pins, list) and 1 <= len(pins) <= 32)
@@ -43,7 +43,8 @@ def checked_contract(contract):
         allowed = required | {MANAGED + n for n in optional}
         require(isinstance(profiles, list) and 1 <= len(profiles) <= 16)
         for profile in profiles:
-            require(set(profile) == {'features', 'files'})
+            require(isinstance(profile, dict) and set(profile) == {'features', 'files'})
+            require(isinstance(profile['features'], dict) and isinstance(profile['files'], dict))
             require(set(profile['features']) == FEATURES and all(digest(v) for v in profile['features'].values()))
             require(required <= set(profile['files']) <= allowed)
             for name, values in profile['files'].items():

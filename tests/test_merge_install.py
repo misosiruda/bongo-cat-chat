@@ -592,7 +592,8 @@ def test_changed_functional_contract_is_refused(assets,monkeypatch,feature):
     with pytest.raises(RuntimeError,match='unsupported_automation_features'):validate_assets(game,folder)
 
 
-@pytest.mark.parametrize('change',['empty','missing_feature','no_pins','cross_profile','traversal','legacy_schema'])
+@pytest.mark.parametrize('change',['empty','missing_feature','no_pins','cross_profile','traversal','legacy_schema',
+                                   'probe_features_array', 'features_array', 'files_array'])
 def test_malformed_contract_fails_closed(assets,change):
     game,folder,contract=assets
     if change=='empty':contract['profiles']=[]
@@ -601,6 +602,10 @@ def test_malformed_contract_fails_closed(assets,change):
     if change=='cross_profile':contract['profiles'][0]['files'].pop('BongoCat.exe')
     if change=='traversal':contract['probe']['pinned_assemblies'][0]='../untrusted.dll'
     if change=='legacy_schema':contract['schema']=5
+    if change.endswith('_array'):
+        target = contract['probe'] if change == 'probe_features_array' else contract['profiles'][0]
+        key = 'files' if change == 'files_array' else 'features'
+        target[key] = list(target[key])
     (folder/'contract.json').write_text(json.dumps(contract, separators=(',', ':')))
     with pytest.raises(RuntimeError,match='bridge_assets_missing'):validate_assets(game,folder)
 

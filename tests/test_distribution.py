@@ -213,6 +213,7 @@ def test_source_fallback_rejects_corruption_and_cleans_temporary_files(tmp_path,
 
 @pytest.mark.parametrize('change', [None, 18701, 65535, 65536, 65537, 'truncated', 'invalid_utf8', 'array',
                                     'missing', 'missing_digest', 'missing_payload', 'too_many_profiles',
+                                    'probe_features_array', 'features_array', 'files_array',
                                     'old_schema', 'missing_files', 'missing_variant', 'source', 'payload'])
 def test_packaged_merge_contract_matches_source_and_rejects_drift(tmp_path, monkeypatch, change):
     from bongo_chat.merge_bridge import read_packaged_contract
@@ -243,6 +244,10 @@ def test_packaged_merge_contract_matches_source_and_rejects_drift(tmp_path, monk
     if change == 'payload':(tmp_path / 'MergePrepare.exe').write_bytes(b'changed payload')
     if change == 'missing_payload':(tmp_path / 'MergePrepare.exe').unlink()
     if change == 'missing_digest':del contract['source_sha256']
+    if change in ('probe_features_array', 'features_array', 'files_array'):
+        target = contract['probe'] if change == 'probe_features_array' else contract['profiles'][0]
+        key = 'files' if change == 'files_array' else 'features'
+        target[key] = list(target[key])
     encoded = json.dumps(contract, separators=(',', ':')).encode() + b'\r\n'
     if isinstance(change, int):
         encoded = b'\xef\xbb\xbf' + encoded
@@ -273,7 +278,7 @@ def test_packaged_merge_contract_matches_source_and_rejects_drift(tmp_path, monk
     elif change == 'missing_payload':
         with pytest.raises(FileNotFoundError):
             module.verify_merge_assets(tmp_path)
-    elif change == 'too_many_profiles':
+    elif change in ('too_many_profiles', 'probe_features_array', 'features_array', 'files_array'):
         with pytest.raises(ValueError, match='violates the app schema'):
             module.verify_merge_assets(tmp_path)
     else:
