@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication
 from bongo_chat import desktop
 from bongo_chat.desktop import Controller, window
 from test_core import received
-from test_desktop import js, wait_until
+from test_desktop import close_chat, js, wait_until
 from test_profiles import PEER, SECOND, SELF, profile_state
 
 
@@ -132,7 +132,8 @@ def profile_ui(profile_controller):
         yield app, controller, page, calls, heartbeat
         assert not page.console_errors, page.console_errors
     finally:
-        heartbeat.stop(); view.close(); view.deleteLater(); app.processEvents()
+        heartbeat.stop()
+        close_chat(app, controller, view)
 
 
 def test_real_bridge_exact_id_context_one_click_and_busy_guard(profile_ui):
