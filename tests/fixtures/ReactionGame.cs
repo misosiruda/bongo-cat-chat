@@ -2,13 +2,46 @@
 // No game assembly, code, assets or calls are used.
 namespace BongoCat {
     public class SteamItemRuntime {
-        public bool IsEmote { get { return true; } }
-        public bool IsConsumable { get { return false; } }
+        public int IconToken;
+        public SteamItemRuntime() {
+#if CHANGE_ITEM_CONSTRUCTOR
+            IconToken = 2;
+#else
+            IconToken = 1;
+#endif
+        }
+        static bool IsKind(int kind) {
+#if CHANGE_TAG_HELPER
+            return kind == 2;
+#else
+            return kind == 1;
+#endif
+        }
+        public bool IsEmote { get {
+#if CHANGE_EMOTE_TYPE
+            return IsKind(2);
+#else
+            return IsKind(1);
+#endif
+        } }
+        public bool IsConsumable { get {
+#if CHANGE_CONSUMABLE_TYPE
+            return IsKind(1);
+#else
+            return IsKind(2);
+#endif
+        } }
     }
     namespace Multiplayer {
         public class SteamMultiplayer {
             public class LobbyMessage { public int Channel; public string Message; }
-            public static int SendEmote(int item) { return item; }
+            public static int SendEmote(int item) {
+#if CHANGE_EMOTE_SENDER
+                return item + 1;
+#else
+                return item;
+#endif
+            }
 #if TARGET
             public static string SendSnowball(int item, ulong target) {
 #if CHANGE_TARGET

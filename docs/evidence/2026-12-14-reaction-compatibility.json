@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "date": "2026-12-14",
+  "scope": "read-only metadata comparison; no game execution or lobby messages",
+  "baseline_source": "f391de4dd77a64ca3079d3c75fffec31f94fb292",
+  "probe_source_unchanged": true,
+  "baseline_supported_digests_preserved": 3,
+  "candidate_added_digests": 1,
+  "originals": {
+    "27141152": {
+      "manifest": "6698681746517284547",
+      "assembly_csharp_sha256": "4611adfe3a9b94f244d813b37fef071e36e3c821cdcc3aebfd8fdda618577cfd",
+      "heathen_steamworks_sha256": "e879d72caf1e12cd76b4eeb84a4d99362a0eb07da3a27ccc11fea486f4dd8fa0",
+      "reaction_digest": "70fe064dbb496093f4bd1784f91cdf2dc72878fe732053264614d39210f89d81",
+      "baseline_1_0_8_accepted": true,
+      "candidate_accepted": true
+    },
+    "27287284": {
+      "manifest": "6349353082654780979",
+      "assembly_csharp_sha256": "9050f3d5be155ac99996b1f4509a090bfbb019555416bf074b409addd2cc4bbd",
+      "heathen_steamworks_sha256": "e879d72caf1e12cd76b4eeb84a4d99362a0eb07da3a27ccc11fea486f4dd8fa0",
+      "reaction_digest": "7d133a80b0ad987bfd92aa37ade849e5af354e482f776d3a5abcc150738acb86",
+      "baseline_1_0_8_accepted": false,
+      "candidate_accepted": true
+    }
+  },
+  "record_comparison": {
+    "each_original_total": 98,
+    "field": 47,
+    "method": 31,
+    "packet": 1,
+    "route": 1,
+    "type": 18,
+    "unchanged": 93,
+    "renamed_keys": 4,
+    "changed_reference_body": 1,
+    "old_generated_type": "BongoCat.SteamJsonParser.SteamItemBasic/<>c__DisplayClass20_0",
+    "new_generated_type": "BongoCat.SteamJsonParser.SteamItemBasic/<>c__DisplayClass21_0",
+    "all_records_equal_after_exact_type_name_mapping": true,
+    "senders_receiver_and_item_semantics_equal": true,
+    "name_mapping_applied_to_product_probe": false
+  },
+  "regression": {
+    "command": "python -m pytest -q tests/test_feature_probe.py tests/test_environment.py --tb=short",
+    "passed": 65,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "new_semantic_mutations": [
+      "ordinary emote sender",
+      "item constructor",
+      "emote type check",
+      "consumable type check",
+      "transitive tag helper"
+    ]
+  },
+  "not_verified_here": [
+    "unavailable older originals for the first two retained digests",
+    "natural reception in a real lobby",
+    "game or Steam server runtime behavior",
+    "long-running game acceptance",
+    "final package, CI, signing, public install and update"
+  ],
+  "synthetic_product_ui_regression": {
+    "command": "python -m pytest -q tests/test_reactions.py tests/test_reaction_desktop.py tests/test_worker.py tests/test_pat_worker.py tests/test_pat_desktop.py",
+    "passed": 125,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "qt_gpu_diagnostics_observed": true,
+    "real_lobby_messages_sent": 0
+  }
+}
