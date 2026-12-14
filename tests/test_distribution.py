@@ -211,13 +211,23 @@ def test_source_fallback_rejects_corruption_and_cleans_temporary_files(tmp_path,
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize('change', [None, 16383, 16384, 16385, 'truncated', 'missing', 'missing_digest',
+@pytest.mark.parametrize('change', [None, 18701, 65535, 65536, 65537, 'truncated', 'invalid_utf8', 'array',
+                                    'missing', 'missing_digest', 'missing_payload', 'too_many_profiles',
                                     'old_schema', 'missing_files', 'missing_variant', 'source', 'payload'])
 def test_packaged_merge_contract_matches_source_and_rejects_drift(tmp_path, monkeypatch, change):
-    from bongo_chat.merge_bridge import read_json
+    from bongo_chat.merge_bridge import read_packaged_contract
     monkeypatch.syspath_prepend(str(ROOT / 'tools'))
     module = tool('verify_review_bundle')
     expected = json.loads((ROOT / 'tools/merge_bridge/local-contract.json').read_text())
+    if change in (18701, 'too_many_profiles'):
+        # A small, fixed fixture keeps the growth example independent of future profiles.
+        # The oversized profile count must fail even if it matches the checkout exactly.
+        expected['profiles'] = expected['profiles'][:1] * (17 if change == 'too_many_profiles' else 1)
+        source = tmp_path / 'source/tools/merge_bridge'
+        source.mkdir(parents=True)
+        (source / 'local-contract.json').write_text(json.dumps(expected), encoding='utf-8')
+        (source / 'Bridge.cs').write_bytes((ROOT / 'tools/merge_bridge/Bridge.cs').read_bytes())
+        monkeypatch.setattr(module, 'ROOT', tmp_path / 'source')
     contract = {'schema': expected['schema'], 'profiles': expected['profiles'], 'probe': expected['probe']}
     for name, key in [('Bridge.cs', 'source_sha256'), ('MergePrepare.exe', 'prepare_sha256'), ('Mono.Cecil.dll', 'cecil_sha256'), ('FeatureProbe.exe', 'probe_sha256'), ('feature-spec.json', 'spec_sha256')]:
         data = (ROOT / 'tools/merge_bridge/Bridge.cs').read_bytes() if name == 'Bridge.cs' else b'inert fixture'
@@ -231,6 +241,7 @@ def test_packaged_merge_contract_matches_source_and_rejects_drift(tmp_path, monk
         (tmp_path / 'Bridge.cs').write_bytes(b'changed source')
         contract['source_sha256'] = hashlib.sha256(b'changed source').hexdigest()
     if change == 'payload':(tmp_path / 'MergePrepare.exe').write_bytes(b'changed payload')
+    if change == 'missing_payload':(tmp_path / 'MergePrepare.exe').unlink()
     if change == 'missing_digest':del contract['source_sha256']
     encoded = json.dumps(contract, separators=(',', ':')).encode() + b'\r\n'
     if isinstance(change, int):
@@ -240,19 +251,30 @@ def test_packaged_merge_contract_matches_source_and_rejects_drift(tmp_path, monk
         assert len(encoded) == change and json.loads(encoded) == contract
     if change == 'truncated':
         encoded = encoded.rstrip()[:-1]
-        assert len(encoded) < 16384
+    if change == 'invalid_utf8':
+        encoded = b'{"key":"\xff"}'
+    if change == 'array':
+        encoded = b'[]'
+    if change in ('truncated', 'too_many_profiles'):
+        assert len(encoded) < 65536
     path = tmp_path / 'contract.json'
     if change != 'missing':
         path.write_bytes(encoded)
-    if change in (None, 16383, 16384):
-        assert read_json(path) == contract
+    if change in (None, 18701, 65535, 65536):
+        assert read_packaged_contract(tmp_path) == (contract, len(encoded))
         assert module.verify_merge_assets(tmp_path) == {
-            'bytes': len(encoded), 'limit_bytes': 16384, 'remaining_bytes': 16384 - len(encoded)}
-    elif change in (16385, 'truncated'):
-        with pytest.raises(ValueError, match='oversized_bridge_file' if change == 16385 else 'Expecting'):
-            read_json(path)
-        reason = 'exceeds 16384 bytes' if change == 16385 else 'unreadable by the app'
+            'bytes': len(encoded), 'limit_bytes': 65536, 'remaining_bytes': 65536 - len(encoded)}
+    elif change in (65537, 'truncated', 'invalid_utf8', 'array'):
+        with pytest.raises(ValueError, match='oversized_bridge_file' if change == 65537 else None):
+            read_packaged_contract(tmp_path)
+        reason = 'exceeds 65536 bytes' if change == 65537 else 'unreadable by the app'
         with pytest.raises(ValueError, match=reason):
+            module.verify_merge_assets(tmp_path)
+    elif change == 'missing_payload':
+        with pytest.raises(FileNotFoundError):
+            module.verify_merge_assets(tmp_path)
+    elif change == 'too_many_profiles':
+        with pytest.raises(ValueError, match='violates the app schema'):
             module.verify_merge_assets(tmp_path)
     else:
         with pytest.raises(ValueError, match='Packaged merge'):

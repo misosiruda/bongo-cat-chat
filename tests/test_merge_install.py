@@ -367,6 +367,46 @@ def assets(tmp_path, monkeypatch):
     return SimpleNamespace(root=game),folder,contract
 
 
+@pytest.mark.parametrize('size', [18701, 65535, 65536, 65537])
+def test_packaged_contract_limit_does_not_depend_on_session_limit(assets, size):
+    game, folder, contract = assets
+    contract['profiles'] = contract['profiles'][:1]
+    raw = b'\xef\xbb\xbf' + json.dumps(contract, separators=(',', ':')).encode() + b'\r\n'
+    raw = raw.ljust(size)
+    assert len(raw) == size and json.loads(raw) == contract
+    (folder / 'contract.json').write_bytes(raw)
+    if size <= 65536:
+        assert validate_assets(game, folder) == (folder, contract)
+    else:
+        with pytest.raises(RuntimeError, match='^bridge_assets_missing$'):
+            validate_assets(game, folder)
+
+
+@pytest.mark.parametrize('fault', ['missing', 'truncated', 'invalid_utf8', 'array', 'deeply_nested',
+                                   'missing_digest', 'missing_payload', 'too_many_profiles'])
+def test_unusable_packaged_contract_stops_before_probe(assets, monkeypatch, fault):
+    game, folder, contract = assets
+    path = folder / 'contract.json'
+    invalid = {'truncated': b'{', 'invalid_utf8': b'{"key":"\xff"}', 'array': b'[]',
+               'deeply_nested': b'[' * 2000 + b']' * 2000}
+    if fault in invalid:
+        path.write_bytes(invalid[fault])
+    elif fault == 'missing':
+        path.unlink()
+    elif fault == 'missing_payload':
+        (folder / 'MergePrepare.exe').unlink()
+    else:
+        if fault == 'missing_digest':
+            del contract['source_sha256']
+        else:
+            contract['profiles'] = contract['profiles'][:1] * 17
+        path.write_bytes(json.dumps(contract, separators=(',', ':')).encode())
+        assert path.stat().st_size < 65536
+    monkeypatch.setattr(subprocess, 'run', lambda *args, **kwargs: pytest.fail('unexpected probe'))
+    with pytest.raises(RuntimeError, match='^bridge_assets_missing$'):
+        validate_assets(game, folder)
+
+
 @pytest.mark.parametrize('name',['Bridge.cs','MergePrepare.exe','Mono.Cecil.dll','FeatureProbe.exe','feature-spec.json'])
 def test_payload_and_game_metadata_are_verified_before_compilation(assets,name):
     game,folder,contract=assets
