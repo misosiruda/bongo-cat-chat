@@ -18,7 +18,7 @@ from .automation_compat import validate_game_files
 from .environment import running_game
 from .memory import Reader, MonoCatalog, fields
 from .merge_bootstrap import EXPORTS, ERROR_EXPORT, DIAGNOSTIC_EXPORTS, execute, kernel, start_ticks
-from .merge_bridge import BridgeChannel, read_json
+from .merge_bridge import BridgeChannel, read_json, read_packaged_contract
 
 HELPER = 'BongoCatChat.MergeBridge.Live.dll'
 
@@ -135,14 +135,14 @@ def validate_assets(game, assets, diagnostics=None):
     if diagnostics is not None:
         diagnostics['feature_check'] = 'not_run'
     try:
-        contract = read_json(assets/'contract.json')
+        contract, _ = read_packaged_contract(assets)
         schema = contract['schema']
         if schema != 6:raise ValueError('unsupported_asset_schema')
         for name,key in [('Bridge.cs','source_sha256'),('MergePrepare.exe','prepare_sha256'),('Mono.Cecil.dll','cecil_sha256'),
                          ('FeatureProbe.exe','probe_sha256'),('feature-spec.json','spec_sha256')]:
             if hashlib.sha256((assets/name).read_bytes()).hexdigest() != contract[key]:
                 raise RuntimeError('bridge_binary_changed')
-    except (OSError,KeyError,ValueError,TypeError):
+    except (OSError,KeyError,ValueError,TypeError,RecursionError):
         raise RuntimeError('bridge_assets_missing') from None
     validate_game_files(game.root, contract, assets, diagnostics=diagnostics)
     return assets,contract

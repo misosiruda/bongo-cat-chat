@@ -15,7 +15,8 @@ from audit_distribution import ROOT, inspect_bundle
 
 # CI installs the locked dependencies and runs this script from the checkout.
 sys.path.insert(0, str(ROOT / 'src'))
-from bongo_chat.merge_bridge import BRIDGE_JSON_MAX_BYTES, read_json_with_size
+from bongo_chat.automation_compat import checked_contract
+from bongo_chat.merge_bridge import PACKAGE_CONTRACT_MAX_BYTES, read_packaged_contract
 
 
 def verify_winrt(app):
@@ -53,11 +54,15 @@ assert toast.tag == 'verification'
 
 def verify_merge_assets(merge_assets):
     try:
-        contract, size = read_json_with_size(merge_assets / 'contract.json')
+        contract, size = read_packaged_contract(merge_assets)
     except (OSError, ValueError, RecursionError) as exc:
         if str(exc) == 'oversized_bridge_file':
-            raise ValueError(f'Packaged merge contract exceeds {BRIDGE_JSON_MAX_BYTES} bytes') from exc
+            raise ValueError(f'Packaged merge contract exceeds {PACKAGE_CONTRACT_MAX_BYTES} bytes') from exc
         raise ValueError('Packaged merge contract is unreadable by the app') from exc
+    try:
+        checked_contract(contract)
+    except RuntimeError as exc:
+        raise ValueError('Packaged merge contract violates the app schema') from exc
     expected = json.loads((ROOT / 'tools/merge_bridge/local-contract.json').read_text(encoding='utf-8'))
     if any(contract.get(key) != expected[key] for key in ('schema', 'profiles', 'probe')):
         raise ValueError('Packaged merge contract differs from this checkout')
@@ -69,7 +74,7 @@ def verify_merge_assets(merge_assets):
                       ('FeatureProbe.exe', 'probe_sha256'), ('feature-spec.json', 'spec_sha256')]:
         if hashlib.sha256((merge_assets / name).read_bytes()).hexdigest() != contract.get(key):
             raise ValueError('Packaged merge payload digest mismatch')
-    return {'bytes': size, 'limit_bytes': BRIDGE_JSON_MAX_BYTES, 'remaining_bytes': BRIDGE_JSON_MAX_BYTES - size}
+    return {'bytes': size, 'limit_bytes': PACKAGE_CONTRACT_MAX_BYTES, 'remaining_bytes': PACKAGE_CONTRACT_MAX_BYTES - size}
 
 
 def main():

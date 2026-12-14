@@ -17,6 +17,7 @@ from .environment import running_game
 from .updates import atomic_json
 
 BRIDGE_JSON_MAX_BYTES = 16 * 1024
+PACKAGE_CONTRACT_MAX_BYTES = 64 * 1024
 
 
 class CommandRefused(RuntimeError):
@@ -60,11 +61,11 @@ def shared_reader(path):
         raise
 
 
-def read_json_with_size(path):
+def _read_json_with_size(path, limit):
     """Count exactly the bytes the app reads, including a possible UTF-8 BOM."""
     with shared_reader(path) as stream:
-        raw = stream.read(BRIDGE_JSON_MAX_BYTES + 1)
-    if len(raw) > BRIDGE_JSON_MAX_BYTES:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
         raise ValueError('oversized_bridge_file')
     result = json.loads(raw.decode('utf-8-sig'))
     if not isinstance(result, dict):
@@ -73,7 +74,12 @@ def read_json_with_size(path):
 
 
 def read_json(path):
-    return read_json_with_size(path)[0]
+    return _read_json_with_size(path, BRIDGE_JSON_MAX_BYTES)[0]
+
+
+def read_packaged_contract(assets):
+    """Only the packaged contract grows with the number of supported profiles."""
+    return _read_json_with_size(assets / 'contract.json', PACKAGE_CONTRACT_MAX_BYTES)
 
 
 def replace_observation(source, target):

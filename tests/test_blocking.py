@@ -10,7 +10,7 @@ from bongo_chat.service import ChatService
 from bongo_chat.store import Store, RETENTION_SECONDS
 from test_profiles import SELF, PEER, SECOND, profile_state
 from test_profile_desktop import profile_controller
-from test_desktop import js, wait_until
+from test_desktop import close_chat, js, wait_until
 from bongo_chat.desktop import window
 from PySide6.QtCore import QTimer
 
@@ -217,4 +217,5 @@ def test_real_bridge_block_controls_keep_draft_and_survive_reload(profile_contro
         assert not page.console_errors
         assert controller.worker is None
     finally:
-        heartbeat.stop(); view.close(); view.deleteLater(); app.processEvents()
+        heartbeat.stop()
+        close_chat(app, controller, view)
