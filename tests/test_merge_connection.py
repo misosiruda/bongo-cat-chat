@@ -33,7 +33,15 @@ def test_interactive_requires_explicit_start_and_reopens_without_resuming(tmp_pa
         assert runner.state=='completed' and runner.completed==3
         assert [r['op'] for r in server.requests]==['begin','select','merge','select','merge','select','merge']
         assert server.state['spent']==server.state['test_budget']==3
+        old_adapter = manager.adapter
         runner.close()
+        # Closing the runner bounds UI waiting, not writer lifetime: the bridge
+        # can still be waiting for the non-consuming stop acknowledgement.
+        # Reopening the app is after the prior writer leaves its session.
+        old_adapter.thread.join(5)
+        assert not old_adapter.thread.is_alive()
+        assert server.state['run_attempt']=='' and server.state['spent']==3
+        assert [r['op'] for r in server.requests]==['begin','select','merge','select','merge','select','merge','stop']
         manager = MergeConnection(lambda:connected(tmp_path))
         runner = AutoMerge(manager)
         assert manager.connect()
@@ -44,6 +52,65 @@ def test_interactive_requires_explicit_start_and_reopens_without_resuming(tmp_pa
         until(done)
         assert runner.completed==1 and server.state['spent']==4
     finally:runner.close();server.close()
+
+
+
+@pytest.mark.skipif(os.name!='nt',reason='Windows locks')
+def test_reopen_cannot_acquire_writer_until_delayed_close_acknowledgement(tmp_path):
+    class DelayedStopServer(FileServer):
+        def __init__(self, *args, **kwargs):
+            self.stop_entered = threading.Event()
+            self.release_stop = threading.Event()
+            super().__init__(*args, **kwargs)
+
+        def write(self, name, value):
+            if name == 'response.json' and self.requests and self.requests[-1]['op']=='stop':
+                self.stop_entered.set()
+                self.release_stop.wait(5)
+            return super().write(name, value)
+
+    server = DelayedStopServer(tmp_path,interactive=True)
+    manager = MergeConnection(lambda:connected(tmp_path))
+    runner = AutoMerge(manager)
+    new_manager = MergeConnection(lambda:connected(tmp_path))
+    old_adapter = None
+    try:
+        assert manager.connect()
+        until(lambda:manager.observe().ready)
+        assert runner.start(1)
+        def done():runner.tick();return not runner.active
+        until(done)
+        assert runner.completed==1
+        old_adapter = manager.adapter
+        close_started = time.monotonic()
+        runner.close()
+        # The UI close must return before the withheld STOP acknowledgement.
+        assert time.monotonic()-close_started < 3.5
+        assert server.stop_entered.wait(1)
+        assert old_adapter.thread.is_alive()
+        assert new_manager.connect()
+        until(lambda:new_manager.state!='connecting')
+        assert new_manager.connection_snapshot()['error']=='bridge_client_in_use'
+        server.release_stop.set()
+        old_adapter.thread.join(5)
+        assert not old_adapter.thread.is_alive()
+        assert server.state['spent']==1 and server.state['run_attempt']==''
+        assert [r['op'] for r in server.requests]==['begin','select','merge','stop']
+        assert new_manager.connect()
+        until(lambda:new_manager.observe().ready)
+        reopened = AutoMerge(new_manager)
+        reopened.tick()
+        assert reopened.state=='idle' and not reopened.active
+        assert runner.completed==1 and reopened.completed==0
+        assert server.state['spent']==1
+        assert [r['op'] for r in server.requests]==['begin','select','merge','stop']
+    finally:
+        server.release_stop.set()
+        runner.close()
+        if old_adapter:old_adapter.thread.join(5)
+        new_manager.close()
+        if new_manager.adapter:new_manager.adapter.thread.join(5)
+        server.close()
 
 
 def test_connection_errors_are_bounded_and_close_during_connect_does_not_publish():
