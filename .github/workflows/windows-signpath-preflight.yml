@@ -73,8 +73,13 @@ jobs:
       - name: Test distribution and update guards
         shell: pwsh
         run: |
-          ./.venv/Scripts/python.exe -m pytest -q --junitxml=dist/test-results.xml
-          if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+          $PSNativeCommandUseErrorActionPreference = $false
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          ./.venv/Scripts/python.exe -u -X faulthandler -m pytest -vv --setup-show --junitxml=dist/test-results.xml 2>&1 | Tee-Object -FilePath dist/pytest.log
+          $code = $LASTEXITCODE
+          $hex = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$code), 0).ToString('X8')
+          Write-Host "pytest exit code: $code (0x$hex)"
+          if ($code -ne 0) { throw "Tests failed (pytest exit code $code, 0x$hex)" }
       - name: Build unsigned review candidate
         shell: pwsh
         run: ./packaging/build.ps1 -OutputRoot dist/signpath-preflight -AllowUnsigned
@@ -115,6 +120,7 @@ jobs:
           name: test-results-${{ github.sha }}
           path: |
             dist/test-results.xml
+            dist/pytest.log
             dist/signpath-preflight/evidence/*.json
             build/BongoCatChatApp/warn-BongoCatChatApp.txt
           if-no-files-found: ignore
